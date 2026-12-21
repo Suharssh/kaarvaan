@@ -14,3 +14,8 @@ BUILD.md
 
 # Original artist photos (copyright): keep local
 images/
+
+# Phase 1: fact store and cached API responses
+data/linernotes.db
+data/raw/
+.env

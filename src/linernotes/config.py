@@ -33,6 +33,14 @@ class Settings:
     use_cache: bool = True
     sixel: bool = False               # draw the portrait as a real Sixel image (set at startup if supported)
 
+    @property
+    def db_path(self) -> Path:        # the fact store (git-ignored)
+        return self.project_root / "data" / "linernotes.db"
+
+    @property
+    def raw_dir(self) -> Path:        # cached raw API responses (git-ignored)
+        return self.project_root / "data" / "raw"
+
 
 def find_project_root(start: Path | None = None) -> Path:
     """Walk up from `start` (default: this file) until a dir containing pyproject.toml.
