@@ -47,15 +47,26 @@ Layout decisions you'll make here:
 
 from __future__ import annotations
 
-from textual import events
+from pathlib import Path
+
+from PIL import Image
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.reactive import reactive
 from textual.screen import Screen
+from textual.timer import Timer
+from textual.widgets import Input, Label
+from textual.worker import get_current_worker
 
+from linernotes.art.pipeline import render_art, render_sixel_image
 from linernotes.domain import Artist
 from linernotes.search import SearchIndex
+from linernotes.ui.layout import compute_art_box
+from linernotes.ui.widgets.pixel_art import PixelArt
 from linernotes.ui.widgets.search_box import SearchBox
+
+RESIZE_DEBOUNCE_SECONDS = 0.15
 
 
 class MainScreen(Screen[None]):
@@ -67,6 +78,7 @@ class MainScreen(Screen[None]):
     def __init__(self, index: SearchIndex[Artist]) -> None:
         super().__init__()
         self._index = index
+        self._resize_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
         """Yield the SearchBox and the PixelArt widget.
@@ -75,11 +87,18 @@ class MainScreen(Screen[None]):
         under `MainScreen:not(.-showing)`), so there's no widget creation or
         destruction when switching states: CSS does it all.
         """
-        raise NotImplementedError
+        # match on names, aliases and typos, but always list the artist's real name
+        yield SearchBox(lambda q: self._index.search(q), label=lambda a: a.name, placeholder="search an artist")
+        yield Label(id="artist-name")      # hidden until an artist is chosen (TCSS)
+        if self.app.settings.sixel:
+            from textual_image.widget import SixelImage   # only loaded when the terminal supports it
+            yield SixelImage(classes="portrait")
+        else:
+            yield PixelArt(classes="portrait")
 
     def on_mount(self) -> None:
         """Focus the search input so the user can type immediately."""
-        raise NotImplementedError
+        self.query_one(Input).focus()
 
     def on_search_box_selected(self, message: SearchBox.Selected) -> None:
         """An artist was picked: self.artist = message.item.
@@ -87,7 +106,7 @@ class MainScreen(Screen[None]):
         Should the input text clear after choosing, or keep the artist's name?
         Try both and see which feels better for searching again.
         """
-        raise NotImplementedError
+        self.artist = message.item
 
     def watch_artist(self, old: Artist | None, new: Artist | None) -> None:
         """React to the state change. This is the heart of the screen.
@@ -99,11 +118,23 @@ class MainScreen(Screen[None]):
         Use self.set_class(new is not None, "-showing").
         Artist with no image / missing file: decide what to show (placeholder? notify?).
         """
-        raise NotImplementedError
+        self.set_class(new is not None, "-showing")
+        self.query_one("#artist-name", Label).update(new.name.upper() if new else "")
+        if new is None:
+            self._show(None)
+            return
+        if self._image_path(new) is None:
+            self._show(None)
+            self.notify(f"no portrait for {new.name} yet", title=new.name)
+            return
+        self.request_render()
 
     def action_clear(self) -> None:
         """Esc: back to state 1. If already idle, maybe clear the input text instead."""
-        raise NotImplementedError
+        if self.artist is not None:
+            self.artist = None
+        else:
+            self.query_one(SearchBox).clear()
 
     def on_resize(self, event: events.Resize) -> None:
         """Terminal resized while showing an artist -> recompute the Box -> re-render.
@@ -111,7 +142,12 @@ class MainScreen(Screen[None]):
         Resizing by dragging fires MANY events. Rendering on each one wastes work.
         Look up "debounce", then see how Textual's set_timer can implement it.
         """
-        raise NotImplementedError
+        if self.artist is None:
+            return
+        # restart a short timer on every event; only the last one in a burst actually renders
+        if self._resize_timer is not None:
+            self._resize_timer.stop()
+        self._resize_timer = self.set_timer(RESIZE_DEBOUNCE_SECONDS, self.request_render)
 
     def request_render(self) -> None:
         """Compute the Box (layout.compute_art_box, margin rule above), then start a
@@ -122,4 +158,52 @@ class MainScreen(Screen[None]):
         Thread workers cannot touch widgets directly. Find out how Textual lets a
         thread hand results back (call_from_thread, or post a message).
         """
-        raise NotImplementedError
+        if self.artist is None or (path := self._image_path(self.artist)) is None:
+            return
+        settings = self.app.settings
+        # D11: the corner bar lives inside the top margin, so padding stays equal on all sides
+        bar_rows = self.query_one(Input).outer_size.height
+        margin = max(settings.art_margin_cells, bar_rows + 1)
+        self._render_art(self.artist, path, self.size.width, self.size.height, margin)
+
+    @work(thread=True, exclusive=True)
+    def _render_art(self, artist: Artist, path: Path, term_cols: int, term_rows: int, margin: int) -> None:
+        """Runs in a thread: no widget access here except through call_from_thread."""
+        settings = self.app.settings
+        with Image.open(path) as img:
+            aspect = img.width / img.height      # only reads the header, not the pixels
+        box = compute_art_box(term_cols, term_rows, aspect, margin=margin)
+        # shrink both sides by the same factor, so the aspect ratio is kept
+        cols = max(1, round(box.cols * settings.art_scale))
+        rows = max(1, round(box.rows * settings.art_scale))
+        if settings.sixel:
+            from textual_image._terminal import get_cell_size   # cached at startup, safe from a thread
+            art = render_sixel_image(path, self.app.palette, cols, rows, get_cell_size(),
+                                     dither=settings.dither, grain=settings.grain, cache=self.app.art_cache)
+        else:
+            art = render_art(path, self.app.palette, cols, rows,
+                             encoding=settings.art_encoding, dither=settings.dither, grain=settings.grain,
+                             cache=self.app.art_cache)
+        # a newer request (another artist, another size) replaced this one: drop the result
+        if not get_current_worker().is_cancelled:
+            self.app.call_from_thread(self._show, art, cols, rows, artist)
+
+    def _show(self, art, cols: int = 0, rows: int = 0, artist: Artist | None = None) -> None:  # noqa: ANN001
+        """Hand a portrait (CellGrid for braille, PIL image for Sixel) to the widget; None clears it."""
+        if art is not None and self.artist is not artist:
+            return          # Esc or another artist since this render started: don't show stale art
+        widget = self.query_one(".portrait")
+        if isinstance(widget, PixelArt):
+            widget.cells = art
+            return
+        if art is not None:
+            # exact size in cells, so the image (already that many pixels) is never resampled
+            widget.styles.width, widget.styles.height = cols, rows
+        widget.image = art
+
+    def _image_path(self, artist: Artist) -> Path | None:
+        """The artist's image file, or None if the catalog has none or the file is missing."""
+        if not artist.image:
+            return None
+        path = self.app.settings.assets_dir / artist.image
+        return path if path.is_file() else None

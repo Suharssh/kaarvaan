@@ -1,13 +1,11 @@
 /* Textual CSS (TCSS). Black and white. One screen, two states.
- * Read the CSS guide + the `align`, `layers`, `layer`, `dock`, `offset`, `display`,
- * `text-style` style docs.
  *
  * The look: pure black background, white text and glyphs, no colour anywhere.
  * Hierarchy comes from: bold / reverse text (reverse = white bar with black text
- * = "selected"), UPPERCASE vs normal case, and generous empty space.
+ * = "selected"), and generous empty space.
  *
- * Colours come from the palette TOML (background/foreground, optional ui.dim).
- * Decide how they get here: hard-code #000/#fff, or set them from Python at startup.
+ * D9: strict 1-bit. Black and white are hard-coded here; the palette TOML only
+ * drives the art. No grey for secondary text: italics and bold do that job.
  *
  * How the two states work: MainScreen gets the class `-showing` when an artist
  * is displayed. Every rule below that starts with `MainScreen.-showing` only applies
@@ -15,54 +13,97 @@
  */
 
 MainScreen {
-    /* background: black; color: white; */
-    /* layers: art search;   <- later names draw ON TOP: search over art */
-    /* align: center middle; <- state 1: centres the SearchBox */
+    background: black;
+    color: white;
+    layers: art search;       /* later names draw ON TOP: search over art */
+    align: center middle;     /* state 1: centres the SearchBox */
 }
 
 /* ---- State 1: idle, search centred ------------------------------------ */
 
 MainScreen SearchBox {
-    /* layer: search; */
-    /* width: a fixed number of cells (e.g. 40) or a percentage? Try both. */
-    /* height: auto; */
+    layer: search;
+    width: 40;
+    height: auto;
 }
 
-MainScreen PixelArt {
-    /* display: none;   <- hidden until an artist is chosen */
+/* .portrait = whichever widget draws the art: PixelArt (braille) or the Sixel image */
+MainScreen .portrait {
+    display: none;            /* hidden until an artist is chosen */
 }
 
 /* ---- State 2: artist showing, search top-left, art centred ------------- */
 
 MainScreen.-showing {
-    /* align: center middle;  <- now this centres the PixelArt */
+    align: right top;         /* state 2: the portrait sits in the top-right corner */
 }
 
 MainScreen.-showing SearchBox {
-    /* Pull the bar out of the centred flow and pin it to the top-left.
-       Options to try: `dock: top` + width + margin, or `offset`.
-       Keep it narrow (e.g. 30-40 cells) so it doesn't cross over the art. */
+    /* out of the centred flow, pinned top-left; it lives inside the art's top margin */
+    dock: top;
+    margin: 0 2;
 }
 
-MainScreen.-showing PixelArt {
-    /* display: block; layer: art; width: auto; height: auto; */
+MainScreen.-showing .portrait {
+    display: block;
+    layer: art;
+    width: auto;
+    height: auto;
+    margin: 1 2 0 0;          /* one row below the bar, two cells off the right edge */
+}
+
+/* The chosen artist's name, under the corner search bar. TCSS has no text-transform: uppercase is in watch_artist. */
+#artist-name {
+    display: none;
+}
+
+MainScreen.-showing #artist-name {
+    display: block;
+    dock: top;
+    layer: art;               /* the search dropdown (layer: search) draws over it */
+    margin: 3 2 0 4;          /* below the 3-row bar, lined up with the text inside it */
+    text-style: bold;
 }
 
 /* ---- Search box internals (both states) -------------------------------- */
 
 SearchBox Input {
-    /* Borders in mono: `border: solid white` (thin) vs `heavy` vs `none` with a
-       ">" prompt drawn as text. The prompt-only look is very CLI. Try it. */
+    background: black;
+    color: white;
+    border: round white;
+    padding: 0 1;
 }
 
 SearchBox Input:focus {
-    /* how does focus show without colour? border style change? */
+    border: heavy white;      /* no colour to lean on: focus = a heavier line */
+    background-tint: black 0%;
+}
+
+SearchBox Input > .input--cursor {
+    background: white;
+    color: black;
+}
+
+SearchBox Input > .input--placeholder {
+    color: white;
+    text-style: italic;
 }
 
 SearchBox OptionList {
-    /* max-height; background: black (opaque, so it cleanly covers the art below) */
+    background: black;        /* opaque, so it cleanly covers the art below */
+    color: white;
+    border: none;
+    padding: 0 2;
+    max-height: 8;
 }
 
 SearchBox OptionList > .option-list--option-highlighted {
-    /* text-style: reverse;  <- the highlighted result as an inverted bar */
+    background: white;        /* the highlighted result as an inverted bar */
+    color: black;
+    text-style: bold;
+}
+
+SearchBox OptionList > .option-list--option-hover {
+    background: black;
+    text-style: underline;
 }

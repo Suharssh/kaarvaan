@@ -1,20 +1,11 @@
-"""SearchIndex: holds searchable items and answers queries.
-
-Generic over the item type: today it's SearchIndex[Artist], and nothing in here
-should know that. Anything you want to search later reuses it unchanged.
-"""
-
 from __future__ import annotations
-
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
-
 from linernotes.search.fuzzy import score
 from linernotes.search.normalize import normalize
 
 T = TypeVar("T")
-
 
 @dataclass(frozen=True, slots=True)
 class Match(Generic[T]):
@@ -26,12 +17,8 @@ class Match(Generic[T]):
 
 class SearchIndex(Generic[T]):
     """Index items by one or more searchable strings each.
-
     `keys` maps an item to all strings it should be found by, e.g.
         lambda a: (a.name, *a.aliases)
-
-    DECISION D5: option (a), a plain list scored in full on every keystroke.
-    Measured: ~18 us per score() call, so a few hundred names cost well under 5 ms.
     """
 
     def __init__(self, keys: Callable[[T], Iterable[str]]) -> None:
@@ -51,7 +38,8 @@ class SearchIndex(Generic[T]):
         for name in self._keys(item):
             normalized = normalize(name)
             if normalized:                       # skip names that normalize to "" (e.g. "...")
-                self._entries.append((normalized, name, number))
+                self._entries.append((normalized, name, number)) # when ken is entered, instead of kendrick, 
+                #kdot popping up which are essentially the same name, itll pop up once with the best score 
 
     def extend(self, items: Iterable[T]) -> None:
         # index many items, one at a time

@@ -130,3 +130,19 @@ def test_braille(on, glyph):
 def test_braille_shape():
     cells = to_cells_braille(Image.new("RGB", (10, 12)), background=BLACK, foreground=WHITE)
     assert len(cells) == 3 and all(len(r) == 5 for r in cells)
+
+
+def test_sixel_image_is_exact_size_sharp_and_1bit(tmp_path):
+    from linernotes.art.pipeline import render_sixel_image
+
+    src = tmp_path / "face.png"
+    gradient(60, 90).save(src)
+    bw = Palette("bw", ((0, 0, 0), (255, 255, 255)))
+    # 10x20 px cells -> 5x5 px dots; the widget would resample anything not exactly 200x200
+    img = render_sixel_image(src, bw, 20, 10, (10, 20), dither="none")
+    assert img.size == (200, 200)
+    assert set(img.get_flattened_data()) <= set(bw.colors)          # NEAREST: no grey from smoothing
+    # every 5x5 dot is one solid colour
+    for y in range(0, 200, 5):
+        for x in range(0, 200, 5):
+            assert len({img.getpixel((x + dx, y + dy)) for dx in range(5) for dy in range(5)}) == 1

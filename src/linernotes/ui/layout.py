@@ -45,4 +45,19 @@ def compute_art_box(
 
     tests/test_layout.py states the contract.
     """
-    raise NotImplementedError
+    # 1. usable area (never below one cell)
+    usable_cols = max(1, term_cols - 2 * margin)
+    usable_rows = max(1, term_rows - 2 * margin - reserved_rows)
+
+    # 2 + 3. a C x R box has physical aspect C / (2R), so R = C / (2 * aspect).
+    #        Fill the width first; if that's too tall, fill the height instead.
+    cols = usable_cols
+    rows = max(1, round(cols / (2 * image_aspect)))
+    if rows > usable_rows:
+        rows = usable_rows
+        cols = max(1, min(usable_cols, round(2 * image_aspect * rows)))
+
+    # 4. centre; an odd leftover cell goes to the right / bottom
+    x = (term_cols - cols) // 2
+    y = reserved_rows + (term_rows - reserved_rows - rows) // 2
+    return Box(x=max(0, x), y=max(0, y), cols=cols, rows=rows)

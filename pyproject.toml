@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
   "textual>=1.0",   # TUI framework (layout, widgets, events, screens)
   "pillow>=10.0",   # image loading / resizing / palette mapping
+  "textual-image>=0.14",  # Sixel portrait when the terminal supports it (braille otherwise)
   # DECISION (docs/ARCHITECTURE.md, D5): add "rapidfuzz" here only if you decide
   # NOT to write your own fuzzy matching. Write it yourself first, then compare.
 ]

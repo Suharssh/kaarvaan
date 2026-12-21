@@ -11,3 +11,6 @@ assets/artists/*
 !assets/artists/.gitkeep
 
 BUILD.md
+
+# Original artist photos (copyright): keep local
+images/
