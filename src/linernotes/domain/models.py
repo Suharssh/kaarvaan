@@ -16,3 +16,4 @@ class Artist:
     name: str                        # display name, e.g. "Kendrick Lamar"
     aliases: tuple[str, ...] = ()    # searchable alternates, e.g. ("K.Dot",)
     image: str | None = None         # file name inside assets/artists/
+    mbid: str | None = None          # MusicBrainz artist ID, filled in by `ingest --all`

@@ -1,4 +1,8 @@
-"""`python -m linernotes.reason --artist kendrick-lamar`: write data/graph-<id>.json from the fact store."""
+"""Write data/graph-<id>.json from the fact store.
+
+    python -m linernotes.reason --artist kendrick-lamar     one catalog artist
+    python -m linernotes.reason --all                       every ingested catalog artist
+"""
 
 from __future__ import annotations
 
@@ -13,25 +17,35 @@ from linernotes.store.db import connect
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="linernotes.reason", description=__doc__)
-    parser.add_argument("--artist", required=True, help="catalog id, e.g. kendrick-lamar")
+    parser = argparse.ArgumentParser(prog="linernotes.reason", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--artist", help="catalog id, e.g. kendrick-lamar")
+    which.add_argument("--all", action="store_true", help="every catalog artist")
     args = parser.parse_args(argv)
 
     settings = load_settings()
-    artist = JsonCatalog(settings.catalog_path).artist(args.artist)
+    catalog = JsonCatalog(settings.catalog_path)
     conn = connect(settings.db_path)
-    person = find_person(conn, artist.name)
-    if person is None:
-        parser.error(f'{artist.name} is not in the database yet: python -m linernotes.ingest --artist "{artist.name}"')
+    artists = catalog.artists() if args.all else [catalog.artist(args.artist)]
 
-    graph = build_graph(conn, person)
-    out = settings.project_root / "data" / f"graph-{artist.id}.json"
-    out.write_text(json.dumps(graph, indent=1, ensure_ascii=False), encoding="utf-8")
+    missing = []
+    for artist in artists:
+        # by MusicBrainz ID when the catalog has one (names differ: "Tyler, The Creator"), else by name
+        person = find_person(conn, artist.name) if artist.mbid is None else f"person:{artist.mbid}"
+        graph = build_graph(conn, person) if person and conn.execute(
+            "SELECT 1 FROM entities WHERE id = ?", (person,)).fetchone() else None
+        if not graph or not graph["nodes"]:
+            missing.append(artist.name)
+            continue
+        out = settings.project_root / "data" / f"graph-{artist.id}.json"
+        out.write_text(json.dumps(graph, indent=1, ensure_ascii=False), encoding="utf-8")
+        kinds = Counter(n["kind"] + ("(ext)" if n.get("external") else "") for n in graph["nodes"])
+        print(f"{out.name:<34} {len(graph['nodes']):>4} nodes {len(graph['edges']):>4} edges  {dict(kinds)}")
 
-    print(f"{out.relative_to(settings.project_root)}: {len(graph['nodes'])} nodes, {len(graph['edges'])} edges")
-    print("  nodes:", dict(Counter(n["kind"] + ("(external)" if n.get("external") else "") for n in graph["nodes"])))
-    print("  edges:", dict(Counter(e["type"] for e in graph["edges"])))
-    return 0
+    if missing:
+        print(f"not ingested yet: {', '.join(missing)}. Run: python -m linernotes.ingest --all")
+    return 1 if missing and not args.all else 0
 
 
 if __name__ == "__main__":

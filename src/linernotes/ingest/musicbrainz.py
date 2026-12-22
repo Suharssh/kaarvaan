@@ -23,7 +23,7 @@ BASE = "https://musicbrainz.org/ws/2"
 WEB = "https://musicbrainz.org"
 LICENSE = "CC0"
 MIN_INTERVAL = 1.1          # seconds between requests (MusicBrainz asks for <= 1/s)
-RETRY_STATUS = {429, 503}   # MusicBrainz answers 503 when you're going too fast
+RETRY_STATUS = {429, 500, 502, 503, 504}   # 503 = going too fast; 5xx also when MusicBrainz is struggling
 MAX_TRIES = 6
 MAX_BACKOFF = 30           # seconds; waits go 2, 4, 8, 16, 30
 
@@ -158,18 +158,30 @@ def _person(conn: sqlite3.Connection, artist: dict) -> str:
     return upsert_entity(conn, f"person:{artist['id']}", "person", artist["name"], mbid=artist["id"])
 
 
-def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, name: str) -> dict:
-    """Search `name`, then store its studio albums, their tracks, and each track's credits and samples."""
-    results = mb.search_artist(name)
-    if not results:
-        raise LookupError(f"no MusicBrainz artist matches {name!r}")
-    artist_id = _person(conn, results[0])
+def pick_artist(results: list[dict], names: list[str]) -> dict | None:
+    """The best-scored search result whose name or one of its aliases matches one of `names`.
 
-    groups = sorted(filter(is_studio_album, mb.album_groups(results[0]["id"])),
+    Falls back to the top result. Matching uses the search normalizer, so "Tyler, the Creator"
+    matches "Tyler, The Creator".
+    """
+    from linernotes.search.normalize import normalize
+    wanted = {normalize(n) for n in names}
+    for r in results:
+        if {normalize(r["name"]), *(normalize(a["name"]) for a in r.get("aliases", []))} & wanted:
+            return r
+    return results[0] if results else None
+
+
+def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict) -> dict:
+    """Store one MusicBrainz artist ({"id", "name"}): studio albums, tracks, credits and samples."""
+    artist_id = _person(conn, artist)
+
+    groups = sorted(filter(is_studio_album, mb.album_groups(artist["id"])),
                     key=lambda g: (g.get("first-release-date") or "9999", g["id"]))
     unmapped: Counter[str] = Counter()
     seen: set[str] = set()
     albums: list[str] = []
+    incomplete: list[str] = []
 
     for group in groups:
         release = pick_release(mb.releases_in_group(group["id"]))
@@ -192,12 +204,18 @@ def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, name: str) -> dict:
                 add_fact(conn, song_id, "on_album", album_id, source)
                 if rec["id"] not in seen:
                     seen.add(rec["id"])
-                    _ingest_recording(mb, conn, rec["id"], unmapped)
+                    try:
+                        _ingest_recording(mb, conn, rec["id"], unmapped)
+                    except httpx.HTTPError:
+                        # one broken recording keeps its album link but no credits yet;
+                        # it isn't cached, so the next run fetches it again
+                        incomplete.append(rec["title"])
 
     conn.commit()
     by_relation = dict(conn.execute("SELECT relation, COUNT(*) FROM facts GROUP BY relation ORDER BY relation"))
-    return {"artist": results[0]["name"], "albums": albums, "songs": len(seen), "facts": by_relation,
-            "unmapped": dict(unmapped.most_common()), "requests": mb.requests, "cache_hits": mb.cache_hits}
+    return {"artist": artist["name"], "albums": albums, "songs": len(seen), "facts": by_relation,
+            "unmapped": dict(unmapped.most_common()), "incomplete": incomplete,
+            "requests": mb.requests, "cache_hits": mb.cache_hits}
 
 
 def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unmapped: Counter[str]) -> None:

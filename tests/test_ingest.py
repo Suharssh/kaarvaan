@@ -5,7 +5,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from linernotes.ingest.musicbrainz import MAX_TRIES, MusicBrainz, cache_key, ingest_artist, pick_release, split_credits
+from linernotes.ingest.musicbrainz import (MAX_TRIES, MusicBrainz, cache_key, ingest_artist, pick_artist, pick_release,
+                                         split_credits)
 from linernotes.store.db import connect
 
 A = lambda id, name: {"id": id, "name": name}  # noqa: E731
@@ -130,7 +131,7 @@ def test_ingest_stores_sourced_facts_and_is_idempotent(tmp_path):
     fake = FakeMB(tmp_path)
     conn = connect(tmp_path / "db.sqlite")
 
-    summary = ingest_artist(fake.client(tmp_path), conn, "Kendrick Lamar")
+    summary = ingest_artist(fake.client(tmp_path), conn, A("A1", "Kendrick Lamar"))
     assert summary["albums"] == ["good kid, m.A.A.d city"]        # live album skipped
     assert summary["unmapped"] == {"artist:mix": 1}                # reported, not silently dropped
     facts = set(conn.execute("SELECT subject, relation, object FROM facts"))
@@ -146,7 +147,7 @@ def test_ingest_stores_sourced_facts_and_is_idempotent(tmp_path):
     assert conn.execute("SELECT is_external FROM entities WHERE id = 'song:S1'").fetchone() == (0,)
 
     before = _dump(conn)
-    again = ingest_artist(fake.client(tmp_path), conn, "Kendrick Lamar")
+    again = ingest_artist(fake.client(tmp_path), conn, A("A1", "Kendrick Lamar"))
     assert _dump(conn) == before
     assert again["requests"] == 0
 
@@ -157,3 +158,29 @@ def test_external_song_becomes_internal_when_its_artist_is_ingested(tmp_path):
     upsert_entity(conn, "song:X", "song", "Silver Soul", is_external=False, extra={"position": 3})
     upsert_entity(conn, "song:X", "song", "Silver Soul", is_external=True)      # later seen as a sample
     assert conn.execute("SELECT is_external, extra FROM entities").fetchone() == (0, '{"position": 3}')
+
+
+def test_pick_artist_prefers_a_name_or_alias_match_over_the_top_score():
+    results = [
+        {"id": "x", "name": "Drake Bell", "score": 100},
+        {"id": "t", "name": "Tyler, The Creator", "score": 98},
+        {"id": "p", "name": "2Pac", "aliases": [{"name": "Tupac Shakur"}], "score": 90},
+    ]
+    assert pick_artist(results, ["Tyler, the Creator"])["id"] == "t"     # case/punctuation differ
+    assert pick_artist(results, ["Tupac", "Tupac Shakur"])["id"] == "p"   # via an alias
+    assert pick_artist(results, ["Nobody"])["id"] == "x"                  # no match: top result
+    assert pick_artist([], ["Anyone"]) is None
+
+
+def test_a_broken_recording_does_not_lose_the_artist(tmp_path):
+    fake = FakeMB(tmp_path, {"/ws/2/recording/S1": [500] * MAX_TRIES})
+    conn = connect(":memory:")
+    summary = ingest_artist(fake.client(tmp_path), conn, A("A1", "Kendrick Lamar"))
+    assert summary["incomplete"] == ["Money Trees"]
+    facts = set(conn.execute("SELECT subject, relation, object FROM facts"))
+    assert ("song:S1", "on_album", "album:RG1") in facts          # album link kept
+    assert not any(r == "produced_by" for _, r, _ in facts)       # credits come on the next run
+    # next run: MusicBrainz is fine again and the gap fills in
+    again = ingest_artist(fake.client(tmp_path), conn, A("A1", "Kendrick Lamar"))
+    assert again["incomplete"] == []
+    assert ("song:S1", "produced_by", "person:P1") in set(conn.execute("SELECT subject, relation, object FROM facts"))
