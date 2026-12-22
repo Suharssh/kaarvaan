@@ -19,3 +19,4 @@ images/
 data/linernotes.db
 data/raw/
 .env
+data/graph-*.json
