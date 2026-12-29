@@ -81,7 +81,10 @@
       "name": "GloRilla",
       "aliases": [],
       "image": "glorilla.png",
-      "mbid": "2a7ef045-ca10-4cb5-8fe9-1f5d38e84bc2"
+      "mbid": "2a7ef045-ca10-4cb5-8fe9-1f5d38e84bc2",
+      "exclude": [
+        "28ba3ac1-3ae8-41ec-9941-5ef8dc93bd11"
+      ]
     },
     {
       "id": "kanye-west",
@@ -104,7 +107,10 @@
         "King of Pop"
       ],
       "image": "michael-jackson.png",
-      "mbid": "f27ec8db-af05-4f36-916e-3d57f91ecf5e"
+      "mbid": "f27ec8db-af05-4f36-916e-3d57f91ecf5e",
+      "exclude": [
+        "d09a04a4-9abc-46a9-825c-104d994dc10c"
+      ]
     },
     {
       "id": "rihanna",
@@ -123,7 +129,14 @@
         "Snoop Doggy Dogg"
       ],
       "image": "snoop-dogg.png",
-      "mbid": "f90e8b26-9e52-4669-a5c9-e28529c47894"
+      "mbid": "f90e8b26-9e52-4669-a5c9-e28529c47894",
+      "exclude": [
+        "328b38a2-c935-4f50-bf82-869413f4e208",
+        "92fee5a3-70aa-3dea-805c-f014e8f8b9f2",
+        "b786495d-346a-4813-adff-106a17ea2494",
+        "b87f29f6-0649-45d3-9b92-9347b0031292",
+        "c3f60774-8d0d-48c5-bc08-c303ca7c8b47"
+      ]
     },
     {
       "id": "steve-lacy",
@@ -151,7 +164,10 @@
         "Tyler Okonma"
       ],
       "image": "tyler-the-creator.png",
-      "mbid": "f6beac20-5dfe-4d1f-ae02-0b0a740aafd6"
+      "mbid": "f6beac20-5dfe-4d1f-ae02-0b0a740aafd6",
+      "exclude": [
+        "31454b2b-1099-4007-9d24-61e37b75676e"
+      ]
     },
     {
       "id": "vince-staples",

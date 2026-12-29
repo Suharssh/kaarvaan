@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 from collections import Counter
 
@@ -23,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     which.add_argument("--artist", help="catalog id, e.g. kendrick-lamar")
     which.add_argument("--all", action="store_true", help="every catalog artist")
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(errors="replace")  # cp1252 consoles choke on non-ASCII titles
 
     settings = load_settings()
     catalog = JsonCatalog(settings.catalog_path)

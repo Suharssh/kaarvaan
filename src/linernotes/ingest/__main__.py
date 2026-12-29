@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     which.add_argument("--all", action="store_true", help="every artist in the catalog")
     which.add_argument("--only", metavar="ID", help='one catalog artist by id, e.g. dr-dre (uses its saved "mbid")')
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(errors="replace")  # cp1252 consoles choke on non-ASCII titles
 
     settings = load_settings()
     mb = MusicBrainz(settings.raw_dir / "musicbrainz")
