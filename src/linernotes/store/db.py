@@ -39,15 +39,19 @@ def upsert_entity(conn: sqlite3.Connection, id: str, kind: str, name: str, *,
     """Insert or update an entity.
 
     is_external only ever goes 1 -> 0: a song first seen as a sample becomes internal
-    once its own artist is ingested, never the other way round. extra=None keeps what's there.
+    once its own artist is ingested, never the other way round. extra is merged key by key
+    (json_patch), so {"position"} from the tracklist and {"deezer"} from the recording both stay.
     """
     conn.execute(
-        "INSERT INTO entities (id, kind, name, mbid, is_external, extra) VALUES (?, ?, ?, ?, ?, ?)"
+        # json_patch('{}', ?) on insert too, so the stored text is always SQLite's format (idempotent)
+        "INSERT INTO entities (id, kind, name, mbid, is_external, extra)"
+        " VALUES (?, ?, ?, ?, ?, json_patch('{}', ?))"
         " ON CONFLICT(id) DO UPDATE SET"
         "   name = excluded.name,"
         "   mbid = COALESCE(excluded.mbid, entities.mbid),"
         "   is_external = MIN(entities.is_external, excluded.is_external),"
-        "   extra = COALESCE(excluded.extra, entities.extra)",
+        "   extra = CASE WHEN entities.extra IS NULL THEN excluded.extra WHEN excluded.extra IS NULL"
+        "     THEN entities.extra ELSE json_patch(entities.extra, excluded.extra) END",
         (id, kind, name, mbid, int(is_external), json.dumps(extra, sort_keys=True) if extra else None),
     )
     return id

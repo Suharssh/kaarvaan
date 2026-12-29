@@ -33,6 +33,15 @@ Live-reload while working on the UI: the Textual devtools (`textual console` in 
 terminal, `textual run --dev ...` in another). See the devtools page in
 [docs/RESOURCES.md](docs/RESOURCES.md).
 
+## The web app (branch `pivot-graph`)
+
+```powershell
+python -m linernotes.ingest --all        # MusicBrainz -> data/linernotes.db (cached, ~0 requests after the first run)
+python -m uvicorn linernotes.api.main:app --app-dir src
+```
+Open http://127.0.0.1:8000. For "About this song", put `GENIUS_ACCESS_TOKEN=...` (from
+genius.com/api-clients) in a `.env` file next to `pyproject.toml`. Sources: [ADR 0009](docs/adr/0009-previews-and-song-notes.md).
+
 ## How to work through it
 
 1. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, data flow, and the

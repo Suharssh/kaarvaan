@@ -80,10 +80,17 @@ def build_graph(conn: sqlite3.Connection, person_id: str) -> dict:
         degree[e.target] += 1
     nodes = []
     for node_id in sorted(degree):
-        kind, label, external, _ = entities[node_id]
+        kind, label, external, extra = entities[node_id]
+        extra = json.loads(extra or "{}")
         node = {"id": node_id, "kind": kind, "label": label, "degree": degree[node_id]}
         if node_id in album_of:
             node["album"] = name(album_of[node_id])
+            node["album_id"] = album_of[node_id]
+            node["position"] = extra.get("position")
+        if extra.get("deezer"):
+            node["preview"] = True                         # Deezer has a 30 s clip for it
+        if kind == "album" and extra.get("year"):
+            node["year"] = extra["year"]
         if external:
             node["external"] = True
         nodes.append(node)

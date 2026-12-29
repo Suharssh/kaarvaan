@@ -157,7 +157,7 @@ def test_external_song_becomes_internal_when_its_artist_is_ingested(tmp_path):
     conn = connect(":memory:")
     upsert_entity(conn, "song:X", "song", "Silver Soul", is_external=False, extra={"position": 3})
     upsert_entity(conn, "song:X", "song", "Silver Soul", is_external=True)      # later seen as a sample
-    assert conn.execute("SELECT is_external, extra FROM entities").fetchone() == (0, '{"position": 3}')
+    assert conn.execute("SELECT is_external, extra FROM entities").fetchone() == (0, '{"position":3}')
 
 
 def test_pick_artist_prefers_a_name_or_alias_match_over_the_top_score():

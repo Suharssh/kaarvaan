@@ -227,6 +227,10 @@ def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unma
     song_id = f"song:{mbid}"
     source = upsert_source(conn, "musicbrainz", f"{WEB}/recording/{mbid}", LICENSE)
 
+    deezer = deezer_track_id(data.get("relations", []))
+    if deezer:
+        upsert_entity(conn, song_id, "song", data["title"], mbid=mbid, extra={"deezer": deezer})
+
     main, featured = split_credits(data.get("artist-credit", []))
     for artist in main:
         add_fact(conn, song_id, "by", _person(conn, artist), source)
@@ -244,6 +248,19 @@ def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unma
             # forward: this recording samples the other one; backward: the other one samples this
             sampler, sampled = (song_id, other_id) if rel["direction"] == "forward" else (other_id, song_id)
             add_fact(conn, sampler, "samples", sampled, source)
+        elif target == "url":
+            pass                    # streaming links: the Deezer one is read above, the rest unused
         else:
             # not used yet; reported in the summary so nothing disappears silently
             unmapped[f"{target}:{kind}"] += 1
+
+
+DEEZER_TRACK = re.compile(r"deezer\.com/(?:[a-z]{2}/)?track/(\d+)")
+
+
+def deezer_track_id(relations: list[dict]) -> str | None:
+    """The Deezer track id from a recording's url relations: exact, no fuzzy title matching."""
+    for rel in relations:
+        if rel.get("target-type") == "url" and (m := DEEZER_TRACK.search(rel["url"]["resource"])):
+            return m.group(1)
+    return None

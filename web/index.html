@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liner Notes</title>
+  <meta name="description" content="Every song an artist made, every credit, every source.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.5/dist/force-graph.min.js"></script>
+</head>
+<body>
+  <!-- state 1: the contents page. state 2 (body.showing): graph + notes column -->
+  <header class="masthead">
+    <a class="wordmark" href="#/">Liner <i>Notes</i></a>
+    <div class="search" role="combobox" aria-expanded="false" aria-owns="results" aria-haspopup="listbox">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search an artist"
+             aria-label="Search an artist" aria-autocomplete="list" aria-controls="results">
+      <kbd class="hint" aria-hidden="true">/</kbd>
+      <ul id="results" role="listbox" hidden></ul>
+    </div>
+  </header>
+
+  <main class="contents" aria-labelledby="contents-title">
+    <p class="kicker">Every song, every credit, every source</p>
+    <h1 id="contents-title">Liner <i>Notes</i></h1>
+    <ol id="index" class="index"></ol>
+    <p class="colophon">Credits and samples from MusicBrainz (CC0) · previews from Deezer · song notes from Genius</p>
+  </main>
+
+  <section class="stage" aria-label="Graph of songs">
+    <div id="graph"></div>
+    <div id="tip" class="tip" role="tooltip" hidden></div>
+    <figure class="legend" aria-label="Legend">
+      <span><i class="ln ln-album"></i>on album</span>
+      <span><i class="ln ln-produced"></i>produced by</span>
+      <span><i class="ln ln-featuring"></i>featuring</span>
+      <span><i class="ln ln-samples"></i>samples</span>
+    </figure>
+    <div id="deck" class="deck" hidden>
+      <button id="deck-play" class="round" aria-label="Pause"></button>
+      <div class="deck-text">
+        <div id="deck-now" class="deck-now"></div>
+        <div id="deck-next" class="deck-next"></div>
+      </div>
+      <button id="deck-skip" class="text-btn" title="Go to next (N)">Next →</button>
+    </div>
+    <p class="help">Click to read · double-click to listen · <kbd>Esc</kbd> back</p>
+  </section>
+
+  <aside class="column" aria-label="Liner notes">
+    <figure class="plate">
+      <img id="portrait" alt="" width="300" height="360">
+      <figcaption>
+        <h2 id="artist-name"></h2>
+        <p id="artist-meta" class="meta"></p>
+      </figcaption>
+    </figure>
+    <article id="notes" class="notes" aria-live="polite"></article>
+  </aside>
+
+  <audio id="audio" preload="none"></audio>
+  <script src="app.js"></script>
+</body>
+</html>
