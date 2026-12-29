@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--artist", help="artist name to search on MusicBrainz")
     which.add_argument("--all", action="store_true", help="every artist in the catalog")
+    which.add_argument("--only", metavar="ID", help='one catalog artist by id, e.g. dr-dre (uses its saved "mbid")')
     args = parser.parse_args(argv)
 
     settings = load_settings()
@@ -40,12 +41,20 @@ def main(argv: list[str] | None = None) -> int:
         print_summary(ingest_artist(mb, conn, artist))
         return 0
 
+    if args.only:
+        artist = JsonCatalog(settings.catalog_path).artist(args.only)
+        if not artist.mbid:
+            parser.error(f'{artist.name} has no "mbid" in the catalog yet: run --all once, or add it by hand')
+        summary = ingest_artist(mb, conn, {"id": artist.mbid, "name": artist.name}, artist.exclude)
+        print_summary(summary)
+        return 1 if summary["incomplete"] else 0
+
     targets = resolve_catalog(mb, settings.catalog_path)
     failed = []
     for n, artist in enumerate(targets, 1):
         print(f"\n[{n}/{len(targets)}] {artist['name']}")
         try:
-            print_summary(ingest_artist(mb, conn, artist))
+            print_summary(ingest_artist(mb, conn, artist, artist.get("exclude", ())))
         except Exception as e:  # one bad artist (e.g. MusicBrainz down) must not lose the others
             conn.rollback()
             failed.append(artist["name"])
@@ -63,7 +72,7 @@ def resolve_catalog(mb: MusicBrainz, catalog_path: Path) -> list[dict]:
     targets = []
     for artist in JsonCatalog(catalog_path).artists():
         if artist.mbid:
-            targets.append({"id": artist.mbid, "name": artist.name})
+            targets.append({"id": artist.mbid, "name": artist.name, "exclude": artist.exclude})
             continue
         try:
             match = pick_artist(mb.search_artist(artist.name), [artist.name, *artist.aliases])

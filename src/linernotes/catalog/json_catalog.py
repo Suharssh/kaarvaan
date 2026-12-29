@@ -52,6 +52,7 @@ class JsonCatalog:
                 aliases=tuple(entry.get("aliases", ())),
                 image=entry.get("image"),
                 mbid=entry.get("mbid"),
+                exclude=tuple(entry.get("exclude", ())),
             )
 
     def artists(self) -> Sequence[Artist]:

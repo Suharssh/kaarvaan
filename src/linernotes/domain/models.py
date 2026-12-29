@@ -17,3 +17,4 @@ class Artist:
     aliases: tuple[str, ...] = ()    # searchable alternates, e.g. ("K.Dot",)
     image: str | None = None         # file name inside assets/artists/
     mbid: str | None = None          # MusicBrainz artist ID, filled in by `ingest --all`
+    exclude: tuple[str, ...] = ()    # MusicBrainz album (release-group) IDs to skip: bad data upstream

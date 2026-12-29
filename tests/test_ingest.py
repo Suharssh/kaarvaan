@@ -184,3 +184,10 @@ def test_a_broken_recording_does_not_lose_the_artist(tmp_path):
     again = ingest_artist(fake.client(tmp_path), conn, A("A1", "Kendrick Lamar"))
     assert again["incomplete"] == []
     assert ("song:S1", "produced_by", "person:P1") in set(conn.execute("SELECT subject, relation, object FROM facts"))
+
+
+def test_excluded_album_is_skipped(tmp_path):
+    conn = connect(":memory:")
+    summary = ingest_artist(FakeMB(tmp_path).client(tmp_path), conn, A("A1", "Kendrick Lamar"), exclude=("RG1",))
+    assert summary["albums"] == [] and summary["songs"] == 0
+    assert conn.execute("SELECT COUNT(*) FROM entities WHERE kind = 'album'").fetchone() == (0,)

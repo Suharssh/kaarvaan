@@ -172,11 +172,15 @@ def pick_artist(results: list[dict], names: list[str]) -> dict | None:
     return results[0] if results else None
 
 
-def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict) -> dict:
-    """Store one MusicBrainz artist ({"id", "name"}): studio albums, tracks, credits and samples."""
+def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict,
+                  exclude: tuple[str, ...] = ()) -> dict:
+    """Store one MusicBrainz artist ({"id", "name"}): studio albums, tracks, credits and samples.
+
+    `exclude` = album (release-group) IDs to skip, for albums MusicBrainz credits wrongly.
+    """
     artist_id = _person(conn, artist)
 
-    groups = sorted(filter(is_studio_album, mb.album_groups(artist["id"])),
+    groups = sorted((g for g in mb.album_groups(artist["id"]) if is_studio_album(g) and g["id"] not in exclude),
                     key=lambda g: (g.get("first-release-date") or "9999", g["id"]))
     unmapped: Counter[str] = Counter()
     seen: set[str] = set()
