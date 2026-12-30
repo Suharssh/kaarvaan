@@ -1,4 +1,6 @@
-# linernotes
+# Kaarvaan
+
+(The Python package and commands are still called `linernotes`.)
 
 A black-and-white terminal app: type an artist's name, and their portrait appears
 as 1-bit pixel art in the middle of your terminal.

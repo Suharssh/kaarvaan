@@ -22,14 +22,16 @@ FAKE = {
         {"id": "R2", "status": "Official", "date": "2012-10-22"},
         {"id": "R1", "status": "Bootleg", "date": "2012-01-01"},
     ]},
-    "/ws/2/release/R2": {"media": [{"tracks": [{"recording": {"id": "S1", "title": "Money Trees"}}]}]},
+    "/ws/2/release/R2": {"media": [{"tracks": [{"recording": {"id": "S1", "title": "Money Trees"}},
+                                              # its music video: skipped, or the song shows twice
+                                              {"recording": {"id": "V1", "title": "Money Trees", "video": True}}]}]},
     "/ws/2/recording/S1": {
         "artist-credit": [{"artist": A("A1", "Kendrick Lamar"), "joinphrase": " feat. "},
                           {"artist": A("A2", "Jay Rock"), "joinphrase": ""}],
         "relations": [
             {"type": "producer", "target-type": "artist", "direction": "backward", "artist": A("P1", "DJ Dahi")},
             {"type": "samples material", "target-type": "recording", "direction": "forward",
-             "recording": {"id": "X1", "title": "Silver Soul"}},
+             "recording": {"id": "X1", "title": "Silver Soul", "artist-credit": [{"artist": A("B1", "Beach House"), "joinphrase": ""}]}},
             {"type": "mix", "target-type": "artist", "direction": "backward", "artist": A("P2", "Someone")},
         ],
     },
@@ -142,6 +144,7 @@ def test_ingest_stores_sourced_facts_and_is_idempotent(tmp_path):
         ("song:S1", "featuring", "person:A2"),
         ("song:S1", "produced_by", "person:P1"),
         ("song:S1", "samples", "song:X1"),
+        ("song:X1", "by", "person:B1"),                            # so its cover and preview can be found
     }
     assert conn.execute("SELECT is_external FROM entities WHERE id = 'song:X1'").fetchone() == (1,)
     assert conn.execute("SELECT is_external FROM entities WHERE id = 'song:S1'").fetchone() == (0,)

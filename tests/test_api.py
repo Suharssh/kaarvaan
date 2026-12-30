@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -25,16 +28,25 @@ def _png() -> bytes:
     return buf.getvalue()
 
 
+CALLS: list[str] = []      # every URL the fake network was asked for
+ARCHIVE_UP: list[bool] = [True]      # emptied by a test: the Cover Art Archive has nothing
+
+
 def fake_network(request: httpx.Request) -> httpx.Response:
     url = str(request.url)
+    CALLS.append(url)
     if url.startswith("https://api.deezer.com/track/D1"):
         return httpx.Response(200, json={"title": "Money Trees", "preview": "https://cdn/p.mp3", "link": "https://deezer/t/D1",
                                          "artist": {"name": "Kendrick Lamar"}, "album": {"cover_big": "https://cdn/cover.jpg"}})
     if url.startswith("https://api.deezer.com/search"):
+        if "artist:" in request.url.params["q"]:     # like real Deezer for some albums: the fielded query finds nothing
+            return httpx.Response(200, json={"data": []})
         return httpx.Response(200, json={"data": [   # wrong artist first: must be skipped
             {"title": "Silver Soul", "artist": {"name": "Someone Else"}, "preview": "https://cdn/wrong.mp3"},
             {"title": "Silver Soul (Remastered)", "artist": {"name": "Beach House"}, "preview": "https://cdn/right.mp3",
              "link": "https://deezer/t/2", "album": {}}]})
+    if url == "https://coverartarchive.org/release-group/RG1/front-250" and ARCHIVE_UP:
+        return httpx.Response(200, content=_png())
     if url == "https://cdn/cover.jpg":
         return httpx.Response(200, content=_png())
     if url.startswith("https://api.genius.com/search"):
@@ -121,6 +133,19 @@ def test_art_is_a_two_colour_png(client):
     assert r.status_code == 200 and img.size == (32, 32) and len(img.getcolors()) <= 2
 
 
+def test_album_covers_come_from_the_archive_once(client, tmp_path):
+    CALLS.clear()
+    assert client.get("/api/songs/song:S1/art.png", params={"w": 40}).status_code == 200
+    assert client.get("/api/songs/song:S1/art.png", params={"w": 41}).status_code == 200
+    assert CALLS == ["https://coverartarchive.org/release-group/RG1/front-250"]      # then from disk; Deezer never asked
+
+
+def test_deezer_covers_are_a_fallback_and_never_kept(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "ARCHIVE_UP", [])
+    assert client.get("/api/songs/song:S1/art.png", params={"w": 40}).status_code == 200
+    assert "https://cdn/cover.jpg" in CALLS and not list(tmp_path.rglob("*.bin"))
+
+
 def test_about_without_token_says_so(client):
     assert client.get("/api/songs/song:S1/about").json() == {"status": "no_token"}
 
@@ -147,3 +172,83 @@ def test_title_matching_ignores_brackets_only():
     assert not deezer.same_title("Money Trees Remix", "Money Trees")
     assert genius.pick([{"type": "song", "result": {"title": "Alright", "primary_artist": {"name": "Someone"}}}],
                        "Alright", ["Kendrick Lamar"]) is None
+
+
+def _deezer_calls() -> list[str]:
+    return [u for u in CALLS if "api.deezer.com" in u]
+
+
+def test_previews_go_stale_but_covers_dont(client, tmp_path):
+    client.get("/api/songs/song:S1/preview")
+    old = time.time() - deezer.PREVIEW_TTL - 60                  # Deezer's signed links are dead by now
+    for f in tmp_path.rglob("deezer/*.json"):
+        os.utime(f, (old, old))
+    CALLS.clear()
+    assert client.get("/api/songs/song:S1/art.png", params={"w": 48}).status_code == 200
+    assert _deezer_calls() == []                                  # a cover: any cached answer will do
+    client.get("/api/songs/song:S1/preview")
+    assert _deezer_calls()                                        # a link to play: asked for again
+    CALLS.clear()
+    client.get("/api/songs/song:S1/preview", params={"fresh": 1})
+    assert _deezer_calls()                                        # the page's retry skips the cache
+
+
+def test_a_missing_cover_is_asked_for_once(client):
+    CALLS.clear()
+    assert client.get("/api/songs/song:X1/art.png").status_code == 404   # Deezer has the song, no cover
+    asked = len(CALLS)
+    assert client.get("/api/songs/song:X1/art.png").status_code == 404
+    assert len(CALLS) == asked
+
+
+def test_deezer_match_needs_the_whole_artist_name():
+    hit = lambda name: [{"title": "Runaway", "artist": {"name": name}, "preview": "p"}]  # noqa: E731
+    assert deezer.pick(hit("Yeah Yeah Yeahs"), "Runaway", ["Ye"]) is None
+    assert deezer.pick(hit("Drake Bell"), "Runaway", ["Drake"]) is None
+    assert deezer.pick(hit("Kanye West"), "Runaway", ["Kanye West", "Ye"])
+
+
+def test_genius_finds_an_artist_by_our_catalog_name(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("GENIUS_ACCESS_TOKEN", "t")
+    conn = connect(next(tmp_path.rglob("linernotes.db")))         # MusicBrainz calls them something else
+    conn.execute("UPDATE entities SET name = 'K-Dot Now' WHERE id = 'person:A1'")
+    conn.commit()
+    conn.close()
+    assert client.get("/api/songs/song:S1/about").json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("text, strict, quoted", [
+    ("He opens with one two three four five and goes on.", False, True),       # a run of a known line, no quote marks
+    ("The phrase “two three four” comes back.", False, True),                   # a short quote of a known line
+    ("The hook, “words nobody ever annotated here”, repeats.", False, True),    # unknown line, but talking about lyrics
+    ("“first unknown / second unknown”", False, True),                          # laid out as verse
+    ("In 2017 they told Vibe: “we made this in a single night”.", False, False),  # an interview: fine in a description
+    ("In 2017 they told Vibe: “we made this in a single night”.", True, True),  # too risky in an annotation
+    ("It samples “Silver Soul” by Beach House.", True, False),                  # a title is not a lyric
+])
+def test_lyric_quotes_are_recognised(text, strict, quoted):
+    assert genius.quotes_lyrics(text, ["One two three four five six"], strict=strict) is quoted
+
+
+def test_description_drops_only_the_sentence_that_quotes():
+    known = ["One two three four five six"]
+    text = "Made in 2017.\n\nIt goes one two three four five.\n\nA hit."
+    assert genius.without_lyrics(text, known) == "Made in 2017.\n\nA hit."
+    text = "Made in 2017. It goes one two three four five. He also says “two three four.” It was a hit."
+    assert genius.without_lyrics(text, known) == "Made in 2017. […] It was a hit."
+    # a quote holding two sentences goes whole, and so does one whose “hook” is in the sentence before
+    text = "The hook repeats. It is “Words nobody annotated. Not even here.” It was a hit."
+    assert genius.without_lyrics(text, known) == "The hook repeats. […] It was a hit."
+    assert genius.without_lyrics("The hook:\n“two three four”\nSome other sung words", known) == ""       # verse
+    assert genius.without_lyrics("It goes one two three. Four five six it ends.", known) == ""              # a line across two sentences
+    assert genius.without_lyrics("It says red blue green gold twice.", ["Red blue green gold\nsomething else here"]) == ""
+
+
+def test_parallel_cache_writes_dont_collide(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from linernotes.ingest.webcache import _write
+    file = tmp_path / "x.bin"
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(lambda i: _write(file, bytes([i % 256]) * 5000), range(300)))
+    assert len(set(file.read_bytes())) == 1 and file.stat().st_size == 5000    # one whole write, not a mix
+    assert not list(tmp_path.glob("*.tmp"))

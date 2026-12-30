@@ -26,8 +26,7 @@ from linernotes.art.pixelate import crop_to_aspect, downscale, load_image, pixel
 from linernotes.catalog.base import CatalogError
 from linernotes.catalog.json_catalog import JsonCatalog
 from linernotes.config import Settings, load_settings
-from linernotes.ingest import deezer, genius
-from linernotes.ingest.webcache import cached_bytes
+from linernotes.ingest import covers, deezer, genius
 from linernotes.reason.edges import build_graph
 from linernotes.search.index import SearchIndex
 from linernotes.store.db import connect
@@ -57,6 +56,15 @@ def two_tone(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+class Page(StaticFiles):
+    """web/, but browsers check for a newer version every time (a cheap 304) instead of guessing."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(settings: Settings | None = None, http: httpx.Client | None = None) -> FastAPI:
     settings = settings or load_settings()
     load_env(settings.project_root / ".env")
@@ -66,7 +74,9 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
     palette = load_palette(settings.palettes_dir / f"{settings.palette_name}.toml")
     http = http or httpx.Client(timeout=15, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
     raw = settings.raw_dir
-    app = FastAPI(title="Liner Notes")
+    # MusicBrainz, Deezer and Genius don't always use one name for an artist (Ye / Kanye West)
+    also_known = {f"person:{a.mbid}": (a.name, *a.aliases) for a in catalog.artists() if a.mbid}
+    app = FastAPI(title="Kaarvaan")
 
     def db():
         return closing(connect(settings.db_path))
@@ -85,9 +95,11 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
         return row[0], bool(row[1]), json.loads(row[2] or "{}")
 
     def main_artists(conn, song_id: str) -> list[str]:
-        return [r[0] for r in conn.execute(
-            "SELECT e.name FROM facts f JOIN entities e ON e.id = f.object"
-            " WHERE f.subject = ? AND f.relation = 'by' ORDER BY f.id", (song_id,))]
+        """Every name the song's artists go by, our catalog's name first (it leads the searches)."""
+        rows = conn.execute("SELECT e.id, e.name FROM facts f JOIN entities e ON e.id = f.object"
+                            " WHERE f.subject = ? AND f.relation = 'by' ORDER BY f.id", (song_id,))
+        return list(dict.fromkeys(n for pid, name in rows for n in (*also_known.get(pid, ())[:1], name,
+                                                                    *also_known.get(pid, ())[1:])))
 
     @app.get("/api/search")
     def search(q: str, limit: int = Query(8, ge=1, le=20)):
@@ -163,26 +175,45 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
                 "albums": list(albums.values()), "credits": {k: list(v.values()) for k, v in credits.items()},
                 "sources": sources}
 
-    def preview_for(song_id: str) -> dict | None:
+    def preview_for(song_id: str, max_age: float | None = deezer.PREVIEW_TTL) -> dict | None:
         with db() as conn:
             title, _, extra = song_or_404(conn, song_id)
             artists = main_artists(conn, song_id)
-        return deezer.preview(http, raw / "deezer", deezer_id=extra.get("deezer"), title=title, artists=artists)
+        return deezer.preview(http, raw / "deezer", deezer_id=extra.get("deezer"), title=title, artists=artists,
+                              max_age=max_age)
 
     @app.get("/api/songs/{song_id}/preview")
-    def preview(song_id: str):
+    def preview(song_id: str, fresh: bool = False):
+        """fresh=1 skips the cache: the page asks for it when a link it was given didn't play."""
         try:
-            found = preview_for(song_id)
+            found = preview_for(song_id, max_age=0 if fresh else deezer.PREVIEW_TTL)
         except httpx.HTTPError:
             raise HTTPException(502, "Deezer didn't answer, try again") from None
         return found or {"preview_url": None}
 
-    @lru_cache(maxsize=256)
-    def art_png(song_id: str, w: int) -> bytes:
-        found = preview_for(song_id)
+    def song_cover(song_id: str) -> bytes | None:
+        """Its album's cover from the Cover Art Archive; Deezer's for records we hold no album for."""
+        with db() as conn:
+            song_or_404(conn, song_id)
+            album = conn.execute("SELECT object FROM facts WHERE subject = ? AND relation = 'on_album' ORDER BY id",
+                                 (song_id,)).fetchone()
+        if album:
+            try:
+                if found := covers.album_cover(http, raw / "covers", album[0].split(":", 1)[1]):
+                    return found
+            except httpx.HTTPError:
+                pass                                         # the archive is down: any cover beats none
+        found = preview_for(song_id, max_age=None)           # covers don't expire: never re-ask Deezer
         if not found or not found.get("artwork_url"):
-            raise HTTPException(404, "no cover art")
-        with Image.open(io.BytesIO(cached_bytes(http, raw / "art", found["artwork_url"]))) as img:
+            return None
+        return http.get(found["artwork_url"]).raise_for_status().content     # Deezer's terms: no copy on disk
+
+    @lru_cache(maxsize=2048)   # ~1-2 KB a cover; "no cover" (None) is cached too, so it isn't asked again
+    def art_png(song_id: str, w: int) -> bytes | None:
+        image = song_cover(song_id)
+        if image is None:
+            return None
+        with Image.open(io.BytesIO(image)) as img:
             img = img.convert("RGB")
         # covers are art, not portraits: no background removal
         img = sharpen(downscale(preprocess(crop_to_aspect(img, 1.0, focus=(0.5, 0.5))), (w, w)))
@@ -191,10 +222,12 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
     @app.get("/api/songs/{song_id}/art.png")
     def art(song_id: str, w: int = Query(160, ge=32, le=600)):
         try:
-            return Response(art_png(song_id, w), media_type="image/png",
-                            headers={"Cache-Control": "public, max-age=86400"})
+            png = art_png(song_id, w)
         except httpx.HTTPError:
             raise HTTPException(502, "couldn't fetch the cover") from None
+        if png is None:
+            raise HTTPException(404, "no cover art", headers={"Cache-Control": "public, max-age=86400"})
+        return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/api/songs/{song_id}/about")
     def about(song_id: str):
@@ -211,7 +244,7 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
 
     web = settings.project_root / "web"
     if web.is_dir():
-        app.mount("/", StaticFiles(directory=web, html=True), name="web")
+        app.mount("/", Page(directory=web, html=True), name="web")
     return app
 
 

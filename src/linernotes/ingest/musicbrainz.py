@@ -201,8 +201,10 @@ def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict,
         position = 0
         for medium in mb.release(release["id"]).get("media", []):
             for track in medium.get("tracks", []):
-                position += 1
                 rec = track["recording"]
+                if rec.get("video"):        # a visual album's music videos repeat its songs (BEYONCÉ)
+                    continue
+                position += 1
                 song_id = upsert_entity(conn, f"song:{rec['id']}", "song", rec["title"], mbid=rec["id"],
                                         extra={"position": position, "length": rec.get("length")})
                 add_fact(conn, song_id, "on_album", album_id, source)
@@ -245,6 +247,9 @@ def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unma
             other = rel["recording"]
             other_id = upsert_entity(conn, f"song:{other['id']}", "song", other["title"],
                                      mbid=other["id"], is_external=True)
+            # who made the other record (same relation, same source): lets previews and covers match it
+            for artist in split_credits(other.get("artist-credit", []))[0]:
+                add_fact(conn, other_id, "by", _person(conn, artist), source)
             # forward: this recording samples the other one; backward: the other one samples this
             sampler, sampled = (song_id, other_id) if rel["direction"] == "forward" else (other_id, song_id)
             add_fact(conn, sampler, "samples", sampled, source)

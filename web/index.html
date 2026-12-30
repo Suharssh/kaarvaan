@@ -3,36 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Liner Notes</title>
+  <title>Kaarvaan</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta name="description" content="Every song an artist made, every credit, every source.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="kaarvaan-pixel.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.5/dist/force-graph.min.js"></script>
 </head>
 <body>
-  <!-- state 1: the contents page. state 2 (body.showing): graph + notes column -->
+  <!-- state 1: the name and a prompt. state 2 (body.showing): both move top-left; graph + notes column -->
   <header class="masthead">
-    <a class="wordmark" href="#/">Liner <i>Notes</i></a>
+    <h1><a class="wordmark" href="#/" aria-label="Kaarvaan"></a></h1>
+    <p class="kicker"><span>Every song,</span> <span>every credit,</span> <span>every source</span></p>
     <div class="search" role="combobox" aria-expanded="false" aria-owns="results" aria-haspopup="listbox">
-      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search an artist"
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="search an artist"
              aria-label="Search an artist" aria-autocomplete="list" aria-controls="results">
       <kbd class="hint" aria-hidden="true">/</kbd>
       <ul id="results" role="listbox" hidden></ul>
     </div>
+    <p id="try" class="try"></p>
   </header>
 
-  <main class="contents" aria-labelledby="contents-title">
-    <p class="kicker">Every song, every credit, every source</p>
-    <h1 id="contents-title">Liner <i>Notes</i></h1>
-    <ol id="index" class="index"></ol>
-    <p class="colophon">Credits and samples from MusicBrainz (CC0) · previews from Deezer · song notes from Genius</p>
-  </main>
+  <footer class="colophon">Credits and samples from MusicBrainz (CC0) · previews from Deezer · song notes from Genius</footer>
 
   <section class="stage" aria-label="Graph of songs">
     <div id="graph"></div>
-    <div id="tip" class="tip" role="tooltip" hidden></div>
+    <nav id="crumb" class="crumb" aria-label="Where you are"></nav>
+    <article id="songcard" class="notes songcard" aria-label="Liner notes for this song" aria-live="polite" hidden></article>
     <figure class="legend" aria-label="Legend">
       <span><i class="ln ln-album"></i>on album</span>
       <span><i class="ln ln-produced"></i>produced by</span>
@@ -45,9 +44,19 @@
         <div id="deck-now" class="deck-now"></div>
         <div id="deck-next" class="deck-next"></div>
       </div>
+      <div class="volume" id="volume">
+        <button id="mute" aria-label="Mute" title="Mute (M)">
+          <svg viewBox="0 0 14 12" width="28" height="24" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+            <path d="M0 4h3v4H0zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z"/>
+            <path class="on" d="M8 4h1v4H8zM10 3h1v6h-1zM12 2h1v8h-1z"/>
+            <path class="off" d="M8 4h1v1H8zM9 5h1v1H9zM10 6h1v1h-1zM11 7h1v1h-1zM11 4h1v1h-1zM10 5h1v1h-1zM9 6h1v1H9zM8 7h1v1H8z"/>
+          </svg>
+        </button>
+        <input id="vol" type="range" min="0" max="1" step="0.1" value="1" aria-label="Volume" title="Volume (↑ ↓)">
+      </div>
       <button id="deck-skip" class="text-btn" title="Go to next (N)">Next →</button>
     </div>
-    <p class="help">Click to read · double-click to listen · <kbd>Esc</kbd> back</p>
+    <p class="help">Drag to turn · click to read · double-click to listen · <kbd>Esc</kbd> back</p>
   </section>
 
   <aside class="column" aria-label="Liner notes">
@@ -62,6 +71,6 @@
   </aside>
 
   <audio id="audio" preload="none"></audio>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

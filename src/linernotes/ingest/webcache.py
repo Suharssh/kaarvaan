@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from pathlib import Path
 
@@ -41,6 +42,11 @@ def cached_bytes(http: httpx.Client, cache_dir: Path, url: str) -> bytes:
 def _write(file: Path, data: bytes) -> None:
     # write-then-rename: an interrupted request never leaves half a file behind
     file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(file)
+    # a name of its own per write: two requests for one song (cover + preview) must not share a temp file
+    with tempfile.NamedTemporaryFile(dir=file.parent, suffix=".tmp", delete=False) as f:
+        f.write(data)
+    tmp = Path(f.name)
+    try:
+        tmp.replace(file)
+    except PermissionError:             # Windows: someone is reading or replacing it right now
+        tmp.unlink(missing_ok=True)     # the cache is only a shortcut; the caller already has the data

@@ -16,7 +16,7 @@ BUILD.md
 images/
 
 # Phase 1: fact store and cached API responses
-data/linernotes.db
+data/linernotes.db*
 data/raw/
 .env
 data/graph-*.json
