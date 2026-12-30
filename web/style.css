@@ -162,9 +162,7 @@ body.at-song .deck { left: calc(50% + 200px); width: min(620px, calc(100% - 560p
 .text-btn { font: 500 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 6px 4px; }
 .text-btn:hover { color: var(--spot); }
 
-/* the public copy: Deezer's own player in place of our play button and volume */
-.deck iframe { flex: none; width: 240px; height: 92px; border: 0; color-scheme: light; }   /* light: else its rounded corners turn white */
-.static #deck-play, .static #volume, .static .genius { display: none; }
+.static .genius { display: none; }          /* the public copy has no Genius text to credit */
 
 /* volume: ten rising bars over a native slider, so dragging, clicking and arrow keys all just work */
 .volume { flex: none; display: flex; align-items: center; gap: 8px; }
@@ -256,7 +254,6 @@ dl.credits dd { margin: 0; font-size: 17px; }
   body.showing .masthead h1, .help, .legend { display: none; }
   .deck, body.at-song .deck { bottom: 12px; left: 50%; width: calc(100% - 32px); }
   .colophon { bottom: 12px; }
-  .deck iframe { width: 150px; height: 84px; }
   #vol { display: none; }          /* phones have volume buttons; mute stays */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

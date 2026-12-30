@@ -3,7 +3,7 @@
     python -m linernotes.publish        then commit and push web/data
 
 Preview it at http://127.0.0.1:8000/?static. Left out on purpose: Genius text (its terms aren't checked
-yet) and Deezer's covers (no copies allowed; only track ids are kept, and Deezer's own player plays them).
+yet) and Deezer's covers (no copies allowed; only track ids are kept, and the page asks Deezer for each clip).
 Songs already looked up on Deezer are read back from web/data, so only new ones are asked for.
 """
 

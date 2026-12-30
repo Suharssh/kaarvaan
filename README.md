@@ -50,8 +50,8 @@ genius.com/api-clients) in a `.env` file next to `pyproject.toml`. Sources: [ADR
 python -m linernotes.publish             # writes web/data/, the site's data as plain files
 ```
 Check it at http://127.0.0.1:8000/?static, then commit and push: GitHub puts `web/` online by itself
-(one-time setup: repo Settings > Pages > Source: "GitHub Actions"). It has no Genius text, and songs
-play in Deezer's own player.
+(one-time setup: repo Settings > Pages > Source: "GitHub Actions"). It has no Genius text; each visitor's
+browser asks Deezer for the 30 s clips.
 
 ## How to work through it
 
