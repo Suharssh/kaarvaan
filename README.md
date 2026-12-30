@@ -44,6 +44,15 @@ python -m uvicorn linernotes.api.main:app --app-dir src
 Open http://127.0.0.1:8000. For "About this song", put `GENIUS_ACCESS_TOKEN=...` (from
 genius.com/api-clients) in a `.env` file next to `pyproject.toml`. Sources: [ADR 0009](docs/adr/0009-previews-and-song-notes.md).
 
+### The public copy (GitHub Pages)
+
+```powershell
+python -m linernotes.publish             # writes web/data/, the site's data as plain files
+```
+Check it at http://127.0.0.1:8000/?static, then commit and push: GitHub puts `web/` online by itself
+(one-time setup: repo Settings > Pages > Source: "GitHub Actions"). It has no Genius text, and songs
+play in Deezer's own player.
+
 ## How to work through it
 
 1. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): layers, data flow, and the

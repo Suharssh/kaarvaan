@@ -28,6 +28,32 @@ const api = async (path) => {
   if (!r.ok) throw new Error(`${r.status} ${path}`);
   return r.json();
 };
+// Two homes, one page. On this computer the Python server answers; on GitHub Pages there is no server, so the
+// same answers sit in data/, written by `python -m linernotes.publish`. (localhost/?static previews that copy.)
+// ponytail: any other hostname counts as the static copy; change this line if the server itself goes online
+const STATIC = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.search === "?static";
+document.documentElement.classList.toggle("static", STATIC);
+const enc = encodeURIComponent;
+const file = (artist) => once(`f:${artist}`, () => api(`data/${artist}.json`));
+const DATA = STATIC ? {
+  artists: () => once("artists", () => api("data/artists.json")),
+  search: async (text) => find(text, await DATA.artists()),
+  graph: async (id) => (await file(id)).graph,
+  song: async (id) => (await file(S.artist.id)).songs[id],
+  about: async () => ({ status: "ok" }),                       // no Genius text here: the credits describe the song
+  preview: async (id) => { const t = S.byId.get(id)?.deezer; return { preview_url: t ? `https://widget.deezer.com/widget/dark/track/${t}?tracklist=false&autoplay=1` : null }; },
+  portrait: (id) => `data/${id}.png`,
+  cover: (song, album = song.album_id) => (album ? `data/covers/${album.split(":")[1]}.png` : null),
+} : {
+  artists: () => api("/api/artists"),
+  search: (text) => api(`/api/search?q=${enc(text)}`),
+  graph: (id) => api(`/api/artists/${id}/graph`),
+  song: (id) => api(`/api/songs/${enc(id)}`),
+  about: (id) => api(`/api/songs/${enc(id)}/about`),
+  preview: (id, fresh) => api(`/api/songs/${enc(id)}/preview${fresh ? "?fresh=1" : ""}`),
+  portrait: (id) => `/api/artists/${id}/portrait.png?w=160&h=192`,
+  cover: (song) => `/api/songs/${enc(song.id)}/art.png?w=128`,
+};
 const idOf = (x) => (typeof x === "object" ? x.id : x);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MOVE = reduced ? 0 : 1100;         // camera flight, ms
@@ -53,14 +79,14 @@ const S = {
 };
 const onMap = () => !S.album && !S.song;
 const mobile = () => matchMedia("(max-width: 760px)").matches;
-const DECK = 100;        // px kept free at the bottom for the player, playing or not, so starting a song moves nothing
+const DECK = STATIC ? 130 : 100;        // px kept free at the bottom for the player, playing or not, so starting a song moves nothing
 const CARD = 400;        // px the song card takes on the left at song level (matches .songcard)
 // Deezer's signed preview links die ~15 min after issue: the server keeps one 5 min, the page 5 more
 const PREVIEW_MS = 5 * 60e3;
 const preview = (id, fresh = false) => {
   const key = `p:${id}:${Math.floor(Date.now() / PREVIEW_MS)}`;
   if (fresh) S.cache.delete(key);
-  return once(key, () => api(`/api/songs/${encodeURIComponent(id)}/preview${fresh ? "?fresh=1" : ""}`));
+  return once(key, () => DATA.preview(id, fresh));
 };
 const once = (key, fn) => (S.cache.has(key) ? S.cache.get(key) : S.cache.set(key, fn().catch((e) => { S.cache.delete(key); throw e; })).get(key));
 
@@ -112,8 +138,9 @@ function cover(id) {
   if (n?.kind === "song" && !n.external && n.album_id) return cover(n.album_id);
   const song = n?.kind === "song" ? n : (S.adj.get(id) ?? []).map(({ other }) => S.byId.get(other)).filter((s) => s?.kind === "song" && !s.external)
     .sort((a, b) => (b.preview ? 1 : 0) - (a.preview ? 1 : 0) || (a.position ?? 99) - (b.position ?? 99))[0];
-  const p = !song ? Promise.resolve(null) : new Promise((ok) => new THREE.TextureLoader().load(
-    `/api/songs/${encodeURIComponent(song.id)}/art.png?w=128`, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(null)));
+  const url = song && DATA.cover(song, n.kind === "album" ? n.id : undefined);
+  const p = !url ? Promise.resolve(null) : new Promise((ok) => new THREE.TextureLoader().load(
+    url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(null)));
   S.covers.set(id, p);
   return p;
 }
@@ -490,7 +517,38 @@ function back() {                         // unfocus first; then up a level: son
 }
 
 // ---------- listening ----------
-const audio = $("#audio");
+const CLIP = 30;         // seconds in a Deezer preview
+// The public copy plays songs in Deezer's own player, as its terms ask. This wraps that player so the rest of
+// the page can treat it like <audio>. It only reports "play" and "pause": progress is a clock, and a pause
+// right at the end of the clip means it finished. (Its messages are undocumented: if they stop, its button still works.)
+class DeezerPlayer extends EventTarget {
+  paused = true; duration = CLIP; played = 0; since = 0; ready = false;
+  constructor() {
+    super();
+    this.frame = document.createElement("iframe");
+    $("#deck-play").before(this.frame);
+    addEventListener("message", (e) => { if (e.source === this.frame.contentWindow && /^(play|pause)$/.test(e.data?.action)) { this.ready = true; this.set(e.data.action === "pause"); } });
+    setInterval(() => this.paused || this.dispatchEvent(new Event("timeupdate")), 200);
+  }
+  get elapsed() { return this.played + (this.paused ? 0 : (performance.now() - this.since) / 1e3); }
+  get currentTime() { return Math.min(CLIP, this.elapsed); }
+  set src(url) {                           // a new frame each time: changing one's address would fill the Back button
+    this.url = url; this.ready = false; this.paused = true; this.played = 0;
+    const f = Object.assign(document.createElement("iframe"), { title: "Deezer player", allow: "autoplay; encrypted-media" });
+    if (url) f.src = url;
+    this.frame.replaceWith(f); this.frame = f;
+  }
+  set(paused) {
+    if (paused === this.paused) return;
+    this.played = this.elapsed; this.paused = paused; this.since = performance.now();
+    const ended = paused && this.played > CLIP - 1.5 && this.played < CLIP + 10;
+    this.dispatchEvent(new Event(ended ? "ended" : paused ? "pause" : "play"));
+  }
+  say(action) { this.frame.contentWindow?.postMessage({ action }, "*"); }
+  async play() { if (this.ready) { if (this.played >= CLIP - 1.5) this.played = 0; this.say("play"); this.set(false); } else if (!this.frame.src) this.src = this.url; }
+  pause() { if (this.ready) { this.say("pause"); this.set(true); } else { const u = this.url; this.src = ""; this.url = u; } }   // still loading: it would start by itself later
+}
+const audio = STATIC ? new DeezerPlayer() : $("#audio");
 
 // songs one hop away through a shared producer/feature/album hub, or a direct sample. Specific
 // connections win: a producer on 3 songs says more than one on 30 (1/log of the hub's degree).
@@ -692,7 +750,7 @@ function drawNote(id, pool) {
 
 async function renderSong(id) {
   let song;
-  try { song = await once(`s:${id}`, () => api(`/api/songs/${encodeURIComponent(id)}`)); }
+  try { song = await once(`s:${id}`, () => DATA.song(id)); if (!song) throw 0; }
   catch { out().innerHTML = `<p class="empty-note">Couldn't load this song.</p>`; return; }
   if (S.song !== id && S.focus !== id) return;               // the user moved on while we waited
 
@@ -710,7 +768,7 @@ async function renderSong(id) {
 
   out().innerHTML = `
     <section class="song-head">
-      <img class="cover" alt="" width="104" height="104" src="/api/songs/${encodeURIComponent(id)}/art.png?w=128" onerror="this.style.visibility='hidden'">
+      <img class="cover" alt="" width="104" height="104" src="${DATA.cover(S.byId.get(id)) ?? "data:,"}" onerror="this.style.visibility='hidden'">
       <div><p class="kicker">${kicker}</p><h3>${esc(song.title)}</h3><p class="by">${byline}${mins ? ` · ${mins}` : ""}</p></div>
     </section>
     <div class="listen" id="listen"><button class="round" data-listen="${esc(id)}" data-id="${esc(id)}" aria-label="Play preview"></button><span id="listen-text">looking for a preview…</span></div>
@@ -726,7 +784,7 @@ async function renderSong(id) {
   }).catch(() => { const t = $("#listen-text"); if (t) t.textContent = "Couldn't load the preview"; });
 
   let a;
-  try { a = await once(`a:${id}`, () => api(`/api/songs/${encodeURIComponent(id)}/about`)); } catch { a = { status: "error" }; }
+  try { a = await once(`a:${id}`, () => DATA.about(id)); } catch { a = { status: "error" }; }
   if (a.status === "error") S.cache.delete(`a:${id}`);       // a hiccup, not an answer: ask again next time
   const box = $("#about"); if (!box || (S.song !== id && S.focus !== id)) return;
   const setup = {
@@ -762,9 +820,9 @@ card.addEventListener("click", onNotesClick);
 async function openArtist(id) {
   if (S.artist?.id === id) return true;
   stop();
-  let artist, graph;
-  try { [artist, graph] = await Promise.all([api(`/api/artists/${id}`), api(`/api/artists/${id}/graph`)]); }
-  catch { location.hash = "#/"; return false; }
+  let graph;
+  try { graph = await DATA.graph(id); } catch { location.hash = "#/"; return false; }
+  const artist = graph.artist;
   Object.assign(S, { artist, graph, focus: null, hover: null, lit: null, history: [], byId: new Map(), adj: new Map(), sig: null,
                      album: undefined, mapLinks: null, mapPos: new Map(), covers: new Map() });
   for (const n of graph.nodes) { S.byId.set(n.id, n); S.adj.set(n.id, []); }
@@ -774,7 +832,7 @@ async function openArtist(id) {
   }
   document.body.classList.add("showing");
   const img = $("#portrait");
-  img.src = `/api/artists/${id}/portrait.png?w=160&h=192`; img.alt = `1-bit portrait of ${artist.name}`;
+  img.src = DATA.portrait(id); img.alt = `1-bit portrait of ${artist.name}`;
   $("#artist-name").textContent = artist.name;
   const count = (k) => graph.nodes.filter((n) => n.kind === k && !n.external).length;
   $("#artist-meta").textContent = `${count("album")} albums · ${count("song")} songs · ${count("person")} collaborators`;
@@ -799,10 +857,35 @@ async function route() {
 addEventListener("hashchange", route);
 
 // ---------- search ----------
-api("/api/artists").then((list) => {      // no index on the landing page: just one name to try
+DATA.artists().then((list) => {      // no index on the landing page: just one name to try
   const a = list.filter((a) => a.ready)[Math.floor(Math.random() * list.filter((a) => a.ready).length)];
   if (a) $("#try").innerHTML = `try <a href="#/${esc(a.id)}">${esc(a.name.toLowerCase())}</a>`;
 }).catch(() => {});
+
+// the static copy's search: src/linernotes/search (normalize, fuzzy, index) line for line, so both find the same
+const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\./g, "").replace(/[^\p{L}\p{N}_\s]/gu, " ").trim().split(/\s+/).join(" ");
+function likeness(a, b) {                  // 1 = same, 0 = nothing in common (edit distance / longer length)
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1])));
+    prev = cur;
+  }
+  return 1 - prev[b.length] / Math.max(a.length, b.length, 1);
+}
+function score(query, name) {
+  if (query === name) return 1;
+  const words = name.split(" "), later = words.slice(1).find((w) => w.startsWith(query));
+  const prefix = name.startsWith(query) ? 0.5 + 0.5 * query.length / name.length : later ? 0.4 + 0.4 * query.length / later.length : 0;
+  return Math.max(prefix, 0.8 * Math.max(...words.map((w) => likeness(query, w))), 0.6 * likeness(query, name));
+}
+function find(text, artists) {
+  const query = plain(text);
+  if (!query) return [];
+  return artists.map((a) => [a.name, ...a.aliases].filter(plain).map((matched) => ({ id: a.id, name: a.name, matched, score: score(query, plain(matched)) }))
+    .reduce((best, m) => (m.score > best.score ? m : best))).filter((m) => m.score >= 0.35)
+    .sort((a, b) => b.score - a.score || a.matched.length - b.matched.length || (a.matched.toLowerCase() < b.matched.toLowerCase() ? -1 : 1)).slice(0, 8);
+}
 
 const q = $("#q"), results = $("#results");
 let sel = -1, items = [], timer;
@@ -810,7 +893,7 @@ q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(sugg
 async function suggest() {
   const text = q.value.trim();
   if (!text) return close();
-  items = await api(`/api/search?q=${encodeURIComponent(text)}`).catch(() => []);
+  items = await DATA.search(text).catch(() => []);
   sel = items.length ? 0 : -1;
   results.innerHTML = items.length ? items.map((m, i) => `<li role="option" id="r${i}" aria-selected="${i === sel}" data-id="${esc(m.id)}">
       <span>${esc(m.name)}</span>${m.matched !== m.name ? `<span class="alias">${esc(m.matched)}</span>` : ""}</li>`).join("")
@@ -842,6 +925,7 @@ addEventListener("keydown", (e) => {
   else if (!S.artist) return;
   else if (e.key === " " && S.playing) { e.preventDefault(); audio.paused ? audio.play() : audio.pause(); }
   else if (e.key.toLowerCase() === "n" && S.playing) advance();
+  else if (STATIC) return;                   // Deezer's player has no volume we can reach
   else if (e.key.toLowerCase() === "m" && S.playing) toggleMute();
   else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && S.playing && !slider) { e.preventDefault(); setVolume(vol + (e.key === "ArrowUp" ? 0.1 : -0.1)); }
 });

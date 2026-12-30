@@ -56,6 +56,14 @@ def two_tone(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def dither_cover(image: bytes, palette, dither, w: int) -> bytes:
+    """A cover as a w x w PNG in ink and paper. Covers are art, not portraits: no background removal."""
+    with Image.open(io.BytesIO(image)) as img:
+        img = img.convert("RGB")
+    img = sharpen(downscale(preprocess(crop_to_aspect(img, 1.0, focus=(0.5, 0.5))), (w, w)))
+    return two_tone(quantize(img, palette, dither=dither))
+
+
 class Page(StaticFiles):
     """web/, but browsers check for a newer version every time (a cheap 304) instead of guessing."""
 
@@ -211,13 +219,7 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
     @lru_cache(maxsize=2048)   # ~1-2 KB a cover; "no cover" (None) is cached too, so it isn't asked again
     def art_png(song_id: str, w: int) -> bytes | None:
         image = song_cover(song_id)
-        if image is None:
-            return None
-        with Image.open(io.BytesIO(image)) as img:
-            img = img.convert("RGB")
-        # covers are art, not portraits: no background removal
-        img = sharpen(downscale(preprocess(crop_to_aspect(img, 1.0, focus=(0.5, 0.5))), (w, w)))
-        return two_tone(quantize(img, palette, dither=settings.dither))
+        return dither_cover(image, palette, settings.dither, w) if image else None
 
     @app.get("/api/songs/{song_id}/art.png")
     def art(song_id: str, w: int = Query(160, ge=32, le=600)):

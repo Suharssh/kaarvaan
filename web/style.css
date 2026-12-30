@@ -131,7 +131,7 @@ body.showing .masthead, .column, .crumb, .songcard, .legend, .deck, .help, .colo
   background: linear-gradient(90deg, var(--paper) calc(100% - 48px), transparent);
 }
 .songcard[hidden] { display: none; }
-.songcard { animation: let-through .5s !important; }              /* opens under the cursor: let a double-click's second click reach the graph (nothing moves, so reduced motion keeps it) */
+.songcard, .crumb button { animation: let-through .5s !important; }              /* opens under the cursor: let a double-click's second click reach the graph (nothing moves, so reduced motion keeps it) */
 @keyframes let-through { from, to { pointer-events: none; } }
 .songcard dd .nw { white-space: normal; display: inline-flex; align-items: flex-start; }               /* long sample titles wrap in the narrow card */
 body.at-song { --col: 248px; }                      /* at a song the column is only the portrait */
@@ -161,6 +161,10 @@ body.at-song .deck { left: calc(50% + 200px); width: min(620px, calc(100% - 560p
 .deck-next b { font-weight: 500; color: var(--ink); }
 .text-btn { font: 500 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 6px 4px; }
 .text-btn:hover { color: var(--spot); }
+
+/* the public copy: Deezer's own player in place of our play button and volume */
+.deck iframe { flex: none; width: 240px; height: 92px; border: 0; color-scheme: light; }   /* light: else its rounded corners turn white */
+.static #deck-play, .static #volume, .static .genius { display: none; }
 
 /* volume: ten rising bars over a native slider, so dragging, clicking and arrow keys all just work */
 .volume { flex: none; display: flex; align-items: center; gap: 8px; }
@@ -252,6 +256,7 @@ dl.credits dd { margin: 0; font-size: 17px; }
   body.showing .masthead h1, .help, .legend { display: none; }
   .deck, body.at-song .deck { bottom: 12px; left: 50%; width: calc(100% - 32px); }
   .colophon { bottom: 12px; }
+  .deck iframe { width: 150px; height: 84px; }
   #vol { display: none; }          /* phones have volume buttons; mute stays */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

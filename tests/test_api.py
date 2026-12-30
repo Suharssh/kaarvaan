@@ -92,7 +92,9 @@ def client(tmp_path, monkeypatch) -> TestClient:
     conn.commit()
     conn.close()
     from linernotes.api.main import create_app
-    return TestClient(create_app(settings, http=httpx.Client(transport=httpx.MockTransport(fake_network))))
+    client = TestClient(create_app(settings, http=httpx.Client(transport=httpx.MockTransport(fake_network))))
+    client.settings = settings
+    return client
 
 
 def test_search_finds_typos_and_aliases(client):
@@ -144,6 +146,23 @@ def test_deezer_covers_are_a_fallback_and_never_kept(client, tmp_path, monkeypat
     monkeypatch.setattr(sys.modules[__name__], "ARCHIVE_UP", [])
     assert client.get("/api/songs/song:S1/art.png", params={"w": 40}).status_code == 200
     assert "https://cdn/cover.jpg" in CALLS and not list(tmp_path.rglob("*.bin"))
+
+
+def test_publish_writes_the_site_without_genius_or_deezer_content(client, tmp_path, monkeypatch):
+    from linernotes.publish import publish
+    monkeypatch.setenv("GENIUS_ACCESS_TOKEN", "t")
+    out, http = tmp_path / "site", httpx.Client(transport=httpx.MockTransport(fake_network))
+    CALLS.clear()
+    publish(client.settings, http, out)
+    data = json.loads((out / "kendrick-lamar.json").read_text(encoding="utf-8"))
+    assert {n["id"]: n["deezer"] for n in data["graph"]["nodes"] if n["kind"] == "song"} == {"song:S1": "D1", "song:X1": "2"}
+    assert data["songs"]["song:S1"]["credits"]["produced_by"][0]["name"] == "Sounwave"
+    assert [a["id"] for a in json.loads((out / "artists.json").read_text(encoding="utf-8"))] == ["kendrick-lamar"]
+    assert (out / "covers" / "RG1.png").is_file() and "https://cdn/cover.jpg" not in CALLS
+    assert not any("genius" in u for u in CALLS) and "https://cdn/" not in json.dumps(data)
+    CALLS.clear()
+    publish(client.settings, http, out)
+    assert CALLS == []                                            # a second run asks nobody anything
 
 
 def test_about_without_token_says_so(client):
