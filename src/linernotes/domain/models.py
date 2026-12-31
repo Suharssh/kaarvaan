@@ -18,3 +18,4 @@ class Artist:
     image: str | None = None         # file name inside assets/artists/
     mbid: str | None = None          # MusicBrainz artist ID, filled in by `ingest --all`
     exclude: tuple[str, ...] = ()    # MusicBrainz album (release-group) IDs to skip: bad data upstream
+    include: tuple[str, ...] = ()    # ...and ones to take although they aren't filed as studio albums (The Lo-Fis)

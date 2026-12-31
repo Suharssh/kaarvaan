@@ -8,7 +8,12 @@
         "K Dot"
       ],
       "image": "kendrick-lamar.png",
-      "mbid": "381086ea-f511-4aba-bdf9-71c753dc5077"
+      "mbid": "381086ea-f511-4aba-bdf9-71c753dc5077",
+      "include": [
+        "b972d088-9ef2-4386-991f-baad5a873837",
+        "4e44335c-3f2b-4874-a6c3-71b5e65f75d5",
+        "3846827d-6120-4feb-b057-9b9e922daeab"
+      ]
     },
     {
       "id": "j-cole",
@@ -18,7 +23,18 @@
         "Jermaine Cole"
       ],
       "image": "j-cole.png",
-      "mbid": "875203e1-8e58-4b86-8dcb-7190faf411c5"
+      "mbid": "875203e1-8e58-4b86-8dcb-7190faf411c5",
+      "include": [
+        "a6e07e03-d35c-4e00-b594-df686dca9f40",
+        "ed9d4684-203a-4a51-8c1b-a31974caa512",
+        "26ec7586-7419-4e57-a77c-aad8537fb794",
+        "fa50629b-953b-4c16-9966-28f3dc991107",
+        "c1e4e61a-5484-4ec3-840b-13ee691675b6",
+        "3ecbb9ba-ef66-4cd1-b4c0-94224a8bfb86",
+        "6fc8451f-cae8-42ba-af0b-ebf494303936",
+        "68acdab1-86a1-4c52-a2ae-d2f5192c2716",
+        "66eeec4f-e0d9-47ce-98c8-053e6ae12c65"
+      ]
     },
     {
       "id": "beyonce",
@@ -27,7 +43,11 @@
         "Queen B"
       ],
       "image": "beyonce.png",
-      "mbid": "859d0860-d480-4efd-970c-c05d5f1776b8"
+      "mbid": "859d0860-d480-4efd-970c-c05d5f1776b8",
+      "include": [
+        "b98c86e2-6e79-477e-9c54-c5f0ce96472f",
+        "b5be6b3f-e76b-3125-8e76-cff72ed92c86"
+      ]
     },
     {
       "id": "the-notorious-big",
@@ -47,7 +67,11 @@
         "Billie"
       ],
       "image": "billie-eilish.png",
-      "mbid": "f4abc0b5-3f7a-4eff-8f78-ac078dbce533"
+      "mbid": "f4abc0b5-3f7a-4eff-8f78-ac078dbce533",
+      "include": [
+        "406e4a2d-d632-40bc-8119-78f895a3f3c1",
+        "9e29849f-8da8-4e3c-8287-9d86dda6fbf3"
+      ]
     },
     {
       "id": "drake",
@@ -57,7 +81,14 @@
         "Champagne Papi"
       ],
       "image": "drake.png",
-      "mbid": "9fff2f8a-21e6-47de-a2b8-7f449929d43f"
+      "mbid": "9fff2f8a-21e6-47de-a2b8-7f449929d43f",
+      "include": [
+        "29ab0cbf-ee1d-3832-b930-daddcabd8351",
+        "68d79778-aceb-486c-88a7-0abb3665344b",
+        "4ad12bc7-797a-475e-9830-fb35bca66fc5",
+        "b63d31fa-3d82-4442-a666-fd10afc641fb",
+        "4906f293-e7a2-4f95-a759-6df70611f20e"
+      ]
     },
     {
       "id": "dr-dre",
@@ -74,7 +105,11 @@
       "name": "Frank Ocean",
       "aliases": [],
       "image": "frank-ocean.png",
-      "mbid": "e520459c-dff4-491d-a6e4-c97be35e0044"
+      "mbid": "e520459c-dff4-491d-a6e4-c97be35e0044",
+      "include": [
+        "c2dde373-d47b-45a9-8b7e-0a9f5f011ed4",
+        "b69366e3-8145-405e-9220-c0a575f23474"
+      ]
     },
     {
       "id": "glorilla",
@@ -84,6 +119,10 @@
       "mbid": "2a7ef045-ca10-4cb5-8fe9-1f5d38e84bc2",
       "exclude": [
         "28ba3ac1-3ae8-41ec-9941-5ef8dc93bd11"
+      ],
+      "include": [
+        "a9c202a0-5d4b-47a8-bce2-8e38e6c934e9",
+        "7922867a-98da-40b8-8886-f59f8ae4fa9b"
       ]
     },
     {
@@ -136,6 +175,12 @@
         "b786495d-346a-4813-adff-106a17ea2494",
         "b87f29f6-0649-45d3-9b92-9347b0031292",
         "c3f60774-8d0d-48c5-bc08-c303ca7c8b47"
+      ],
+      "include": [
+        "caf01188-3e61-4213-9326-c0cd5e5ade6e",
+        "6528c91b-443e-4650-961b-5afa00aeb74e",
+        "9834edaf-e28c-4f7c-9c9e-52c56161f281",
+        "3f2561fd-881a-4dbb-8e7e-4ca27b4df911"
       ]
     },
     {
@@ -143,7 +188,11 @@
       "name": "Steve Lacy",
       "aliases": [],
       "image": "steve-lacy.png",
-      "mbid": "b29020d6-5dbf-4c99-b16f-c009f8a712ff"
+      "mbid": "b29020d6-5dbf-4c99-b16f-c009f8a712ff",
+      "include": [
+        "f49829d0-f408-4fcd-919c-2980a77f331c",
+        "7f88950c-d879-4022-8e99-48af2cf74d6b"
+      ]
     },
     {
       "id": "tupac",
@@ -174,7 +223,13 @@
       "name": "Vince Staples",
       "aliases": [],
       "image": "vince-staples.png",
-      "mbid": "78e854b8-9713-4ff2-9218-6b3784893bff"
+      "mbid": "78e854b8-9713-4ff2-9218-6b3784893bff",
+      "include": [
+        "4eea82c1-b543-4ac5-838f-cb4c58398162",
+        "44b3861f-e5e8-4b0c-acdc-a4d88f35467c",
+        "aeddee1e-99fc-4199-b7db-e1744a4c1b2f",
+        "f23936b4-748f-4003-833c-d83fa2f076e9"
+      ]
     }
   ]
 }

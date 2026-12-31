@@ -230,7 +230,12 @@ dl.credits dd { margin: 0; font-size: 17px; }
 .tracklist .n { font: 400 13px/2 var(--mono); color: var(--ink-3); }
 .tracklist .c { font: 400 13px/2 var(--mono); color: var(--ink-3); }
 .tracklist button { text-align: left; }
-.tracklist button:hover { font-style: italic; }
+.tracklist button:hover, .tie button:hover { font-style: italic; }
+.tie { padding: 6px 0 8px; border-bottom: 1px solid var(--rule); }      /* what links this release to another, in words */
+.tie button { text-align: left; }
+.tie p { margin: 2px 0 0; font: 400 14px/1.4 var(--serif); color: var(--ink-2); }
+.map-title { position: absolute; left: 0; top: 0; pointer-events: none; font-size: calc(13px * var(--ui)); white-space: nowrap; }
+.map-title[hidden] { display: none; }
 
 .empty-note { color: var(--ink-2); font-style: italic; margin: 0; }
 .skeleton { height: 12px; background: var(--paper-2); margin: 8px 0; animation: pulse 1.2s ease-in-out infinite; }

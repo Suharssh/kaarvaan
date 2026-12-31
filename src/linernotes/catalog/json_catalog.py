@@ -53,6 +53,7 @@ class JsonCatalog:
                 image=entry.get("image"),
                 mbid=entry.get("mbid"),
                 exclude=tuple(entry.get("exclude", ())),
+                include=tuple(entry.get("include", ())),
             )
 
     def artists(self) -> Sequence[Artist]:

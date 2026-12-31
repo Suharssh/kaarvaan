@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         artist = JsonCatalog(settings.catalog_path).artist(args.only)
         if not artist.mbid:
             parser.error(f'{artist.name} has no "mbid" in the catalog yet: run --all once, or add it by hand')
-        summary = ingest_artist(mb, conn, {"id": artist.mbid, "name": artist.name}, artist.exclude)
+        summary = ingest_artist(mb, conn, {"id": artist.mbid, "name": artist.name}, artist.exclude, artist.include)
         print_summary(summary)
         return 1 if summary["incomplete"] else 0
 
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     for n, artist in enumerate(targets, 1):
         print(f"\n[{n}/{len(targets)}] {artist['name']}")
         try:
-            print_summary(ingest_artist(mb, conn, artist, artist.get("exclude", ())))
+            print_summary(ingest_artist(mb, conn, artist, artist.get("exclude", ()), artist.get("include", ())))
         except Exception as e:  # one bad artist (e.g. MusicBrainz down) must not lose the others
             conn.rollback()
             failed.append(artist["name"])
@@ -74,7 +74,7 @@ def resolve_catalog(mb: MusicBrainz, catalog_path: Path) -> list[dict]:
     targets = []
     for artist in JsonCatalog(catalog_path).artists():
         if artist.mbid:
-            targets.append({"id": artist.mbid, "name": artist.name, "exclude": artist.exclude})
+            targets.append({"id": artist.mbid, "name": artist.name, "exclude": artist.exclude, "include": artist.include})
             continue
         try:
             match = pick_artist(mb.search_artist(artist.name), [artist.name, *artist.aliases])

@@ -75,8 +75,9 @@ const TYPES = {          // dist/strength: the springs; alpha: resting ink (WebG
   produced_by: { dist: 60, strength: 0.12, alpha: 0.26, dash: 3 * K, gap: 2.2 * K },   // credits sit outside
   featuring:   { dist: 60, strength: 0.12, alpha: 0.26, dash: 4 * K, gap: 1.4 * K },
   samples:     { dist: 50, strength: 0.3,  alpha: 0.7,  dash: 0.8 * K, gap: 1.6 * K },
-  shared:      { dist: 230, strength: 0.03, alpha: 0.3, dash: 2 * K, gap: 2 * K },   // album map only
-  thread:      { dist: 200, strength: 0.15, alpha: 0.5, dash: 0.6 * K, gap: 2.4 * K }, // album map: release order
+  sampling:    { dist: 200, strength: 0.03, alpha: 0.75, dash: 0.8 * K, gap: 1.6 * K },  // the album map: records in common
+  people:      { dist: 230, strength: 0.03, alpha: 0.32, dash: 3 * K, gap: 2.2 * K },   // ...musicians, producers, guests in common
+  thread:      { dist: 200, strength: 0.15, alpha: 0.13, dash: K, gap: 0 },             // ...release order
 };
 const ROLE = { produced_by: "produced by", featuring: "featuring" };
 const TYPE = { album: 0.026, song: 0.021, person: 0.016 };  // label height in view units (~17/14/11 px): constant on screen
@@ -193,12 +194,28 @@ const fg = new ForceGraph3D($("#graph"), { controlType: "orbit" })
   .warmupTicks(20).cooldownTime(4000).d3VelocityDecay(0.3)
   .nodeThreeObject(nodeObject)
   .linkThreeObject(linkObject).linkPositionUpdate(linkPosition)
-  .linkLabel((l) => esc(l.reason))
+  .linkLabel((l) => (l.reasons ? [`${S.byId.get(idOf(l.source)).label} + ${S.byId.get(idOf(l.target)).label}`, ...l.reasons.slice(0, 3)] : [l.reason]).map(esc).join("<br>"))
   .onNodeHover((n) => { S.hover = n?.id ?? null; S.hoverAt = performance.now(); relight(); })
   .onEngineStop(() => { if (S.firstFit) fit(); });     // the layout settled: fit the level for good
 
-fg.d3Force("link").distance((l) => TYPES[l.type].dist).strength((l) => TYPES[l.type].strength * (l.type === "shared" ? Math.min(l.people.length, 6) : 1));
+fg.d3Force("link").distance((l) => TYPES[l.type].dist).strength((l) => TYPES[l.type].strength * (l.pull ?? 1));
 fg.d3Force("charge").strength((n) => (n.kind === "album" ? (S.album ? -300 : -1100) : n.kind === "person" ? -50 : -70)).distanceMax(600);
+// the album map in two parts: albums on one side, EPs on the other (above and below on a phone). Each part moves
+// as one piece, so it keeps its own 3D shape
+fg.d3Force("split", (alpha) => {
+  const parts = onMap() ? [false, true].map((ep) => S.viewNodes.filter((n) => !!n.ep === ep)) : [[], []];
+  if (!parts[0].length || !parts[1].length) return;
+  const across = mobile() ? "y" : "x", all = S.viewNodes.length;
+  const mid = (ns, k) => ns.reduce((t, n) => t + n[k], 0) / ns.length;
+  const reach = parts.map((ns) => { const m = mid(ns, across); return Math.max(...ns.map((n) => Math.abs(n[across] - m))); });
+  const apart = (reach[0] + reach[1] + 170) * (mobile() ? -1 : 1);
+  parts.forEach((ns, i) => {
+    for (const k of ["x", "y", "z"]) {
+      const to = k === across ? (i ? 1 : -1) * apart * parts[1 - i].length / all : 0, push = (to - mid(ns, k)) * 0.12 * alpha;
+      for (const n of ns) n["v" + k] += push;
+    }
+  });
+});
 fg.renderer().setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = fg.scene(), camera = fg.camera(), controls = fg.controls();
 scene.fog = new THREE.Fog(C.paper, 100, 1000);
@@ -293,7 +310,7 @@ function labelText(n) {
   const special = n.id === S.hover || n.id === S.focus || n.id === S.playing || n.id === S.next;
   if (S.lit && !S.lit.has(n.id) && !special) return "";
   if (n.kind === "album") return `${n.label}${n.year ? ` · ${n.year}` : ""}`;
-  if (n.kind === "song" && S.album && n.album_id === S.album && n.position) return `${n.position}  ${n.label}`;
+  if (n.kind === "song" && S.album && !n.external && n.position) return `${n.position}  ${n.label}`;
   return n.label;
 }
 
@@ -389,7 +406,10 @@ function drawTravel() {
   const d0 = camera.position.distanceTo(controls.target);
   scene.fog.near = d0 * 0.8; scene.fog.far = d0 * 2.6;
   controls.autoRotate = !reduced && onMap() && performance.now() - S.touched > 7000 && !S.focus && !S.hover && !S.playing;
+  const turned = controls.getAzimuthalAngle();               // it sways, never circles: albums would pass in front of the EPs
+  if (Math.abs(turned) > 0.5) controls.autoRotateSpeed = 0.35 * Math.sign(turned);
   placeLabels();
+  placeTitles();
   const now = performance.now();
   for (const n of S.viewNodes) if (n.__pulse?.visible) {            // a ring that breathes while the preview plays
     const t = reduced ? 0.5 : (now % 1600) / 1600;
@@ -398,37 +418,45 @@ function drawTravel() {
   drawTravel();
 })();
 
+// "Albums" and "EPs" over their halves of the map; no titles when an artist has only one kind
+const titles = [["Albums", false], ["EPs", true]].map(([text, ep]) => {
+  const el = Object.assign(document.createElement("div"), { className: "label map-title", textContent: text, hidden: true });
+  $("#graph").after(el); return { el, ep };
+});
+function placeTitles() {
+  const show = onMap() && S.viewNodes.some((n) => n.ep), top = show && mobile() ? $("#crumb").getBoundingClientRect().bottom + 20 : 8;
+  for (const { el, ep } of titles) {
+    const boxes = show ? S.viewNodes.filter((n) => !!n.ep === ep && n.__box).map((n) => n.__box) : [];
+    el.hidden = !boxes.length;
+    if (el.hidden) continue;
+    const left = Math.min(...boxes.map((b) => b[0])), right = Math.max(...boxes.map((b) => b[2]));
+    el.style.transform = `translate(${(left + right) / 2}px, ${Math.max(top, Math.min(...boxes.map((b) => b[1])) - 14 * ui)}px) translate(-50%, -100%)`;
+  }
+}
+
 // ---------- views ----------
-// albums linked by the people they share (producers, featured artists); each keeps its 4 strongest
+// what ties two releases together comes from the server (reason/edges.py: album_links), deepest first.
+// Albums and EPs are two maps side by side: no link crosses over
 function albumLinks() {
-  const shared = new Map(), me = S.graph.artist?.node;
-  for (const n of S.graph.nodes) {
-    if (n.kind !== "person" || n.id === me) continue;
-    const albums = [...new Set((S.adj.get(n.id) ?? []).map(({ other }) => S.byId.get(other)?.album_id).filter(Boolean))].sort();
-    for (let i = 0; i < albums.length; i++) for (let j = i + 1; j < albums.length; j++) {
-      const k = `${albums[i]}|${albums[j]}`;
-      (shared.get(k) ?? shared.set(k, []).get(k)).push(n.label);
+  const links = S.graph.album_links.map((l) => ({ source: l.source, target: l.target, type: l.kind === "sample" ? "sampling" : "people", pull: Math.min(l.weight, 6), reasons: l.reasons }));
+  // a faint thread in release order, so an album that shares nothing still has its place on the map
+  for (const ep of [false, true]) {
+    const order = S.graph.nodes.filter((n) => n.kind === "album" && !!n.ep === ep).sort((a, b) => (a.year ?? "9999").localeCompare(b.year ?? "9999"));
+    for (let i = 1; i < order.length; i++) {
+      const [a, b] = [order[i - 1], order[i]];
+      if (!links.some((l) => (l.source === a.id && l.target === b.id) || (l.source === b.id && l.target === a.id)))
+        links.push({ source: a.id, target: b.id, type: "thread", reason: "next release" });
     }
-  }
-  const per = new Map(), links = [];
-  for (const [k, people] of [...shared].sort((a, b) => b[1].length - a[1].length)) {
-    const [source, target] = k.split("|");
-    if ((per.get(source) ?? 0) >= 4 && (per.get(target) ?? 0) >= 4) continue;
-    per.set(source, (per.get(source) ?? 0) + 1); per.set(target, (per.get(target) ?? 0) + 1);
-    const more = people.length > 3 ? ` and ${people.length - 3} more` : "";
-    links.push({ source, target, type: "shared", people, reason: `${people.slice(0, 3).join(", ")}${more} on both` });
-  }
-  // a faint thread in release order, so an album that shares nobody still has its place on the map
-  const order = S.graph.nodes.filter((n) => n.kind === "album").sort((a, b) => (a.year ?? "9999").localeCompare(b.year ?? "9999"));
-  for (let i = 1; i < order.length; i++) {
-    const [a, b] = [order[i - 1], order[i]];
-    if (!links.some((l) => (l.source === a.id && l.target === b.id) || (l.source === b.id && l.target === a.id)))
-      links.push({ source: a.id, target: b.id, type: "thread", people: [], reason: `next album: ${a.label} (${a.year ?? "?"}) → ${b.label} (${b.year ?? "?"})` });
   }
   S.mapAdj = new Map();
   for (const l of links) for (const [a, b] of [[l.source, l.target], [l.target, l.source]]) (S.mapAdj.get(a) ?? S.mapAdj.set(a, []).get(a)).push({ other: b, link: l });
   return links;
 }
+
+const releases = () => [["album", false], ["EP", true]].map(([word, ep]) => [S.graph.nodes.filter((n) => n.kind === "album" && !!n.ep === ep).length, word])
+  .filter(([n]) => n).map(([n, word]) => `${n} ${word}${n > 1 ? "s" : ""}`).join(" · ");
+// the release to show a song on: the one you're looking at if it's on there, else its own
+const homeOf = (n) => ((S.adj.get(n.id) ?? []).some((a) => a.other === S.album) ? S.album : n.album_id);
 
 function showView(albumId, songId = null) {
   if (onMap() && S.album === null) for (const n of S.viewNodes) S.mapPos.set(n.id, { x: n.x, y: n.y, z: n.z });   // leaving the map
@@ -446,11 +474,12 @@ function showView(albumId, songId = null) {
     seed(S.byId.get(songId));
   } else if (!albumId) {
     nodes = S.graph.nodes.filter((n) => n.kind === "album");
-    links = S.mapLinks ??= albumLinks();
+    links = S.mapLinks;
     for (const n of nodes) { const p = S.mapPos.get(n.id); if (p) Object.assign(n, p, { vx: 0, vy: 0, vz: 0 }); }
   } else {
     const ring = (S.adj.get(albumId) ?? []).filter((a) => a.link.type === "on_album");   // just its songs: credits wait a level down
     nodes = [S.byId.get(albumId), ...ring.map((a) => S.byId.get(a.other))];
+    for (const a of ring) S.byId.get(a.other).position = a.link.position;      // its number on this release, not on another one
     links = ring.map((a) => a.link);
     seed(nodes[0]);
   }
@@ -466,7 +495,7 @@ function showView(albumId, songId = null) {
   $("#crumb").innerHTML = song
     ? `${up(a ? `#/${S.artist.id}/${encodeURIComponent(a.id)}` : `#/${S.artist.id}`, a ? a.label : "All albums")}<span>${song.position ? `${song.position} · ` : ""}${esc(song.label)}</span>`
     : a ? `${up(`#/${S.artist.id}`, "All albums")}<span>${esc(a.label)}${a.year ? ` · ${esc(a.year)}` : ""}</span>`
-    : `<span>${S.viewNodes.length} albums · dashes: shared producers and features · dots: release order</span>`;
+    : `<span>${mobile() ? "" : `${releases()} · `}dots: shared samples · dashes: shared people</span>`;
   $(".help").innerHTML = song ? "Double-click to listen · click a credit to light it · <kbd>Esc</kbd> back"
     : a ? "Click a song to open it · double-click to listen · <kbd>Esc</kbd> back" : "Drag to turn · click an album to open it";
   $(".legend").hidden = !song;
@@ -580,8 +609,8 @@ async function listen(id, { auto = false } = {}) {
   setNext(candidates(id)[0]);
   if (auto && S.song && S.song !== id) {    // reading a song when the next one starts: turn the page with it
     history.replaceState(null, "", `#/${S.artist.id}/${encodeURIComponent(id)}`);
-    showView(n.album_id ?? S.album, id);
-  } else if (auto && S.album && n.album_id && n.album_id !== S.album) {   // autoplay walked onto another album: follow it
+    showView(homeOf(n) ?? S.album, id);
+  } else if (auto && S.album && n.album_id && homeOf(n) !== S.album) {   // autoplay walked onto another album: follow it
     history.replaceState(null, "", `#/${S.artist.id}/${encodeURIComponent(n.album_id)}`);
     showView(n.album_id);
   }
@@ -664,9 +693,10 @@ function renderLevel() {
 function renderArtist() {
   const g = S.graph, albums = g.nodes.filter((n) => n.kind === "album").sort((a, b) => (a.year ?? "").localeCompare(b.year ?? ""));
   const people = g.nodes.filter((n) => n.kind === "person").sort((a, b) => b.degree - a.degree).slice(0, 8);
-  notes.innerHTML = `
-    <section><h3 class="label">Albums</h3><ol class="tracklist">${albums.map((a) =>
-      `<li><span class="n">${esc((a.year ?? "").slice(2) || "—")}</span><button data-go="${esc(a.id)}">${esc(a.label)}</button><span class="c">${a.degree}</span></li>`).join("")}</ol></section>
+  const list = (title, ep) => { const some = albums.filter((a) => !!a.ep === ep); return !some.length ? "" : `
+    <section><h3 class="label">${title}</h3><ol class="tracklist">${some.map((a) =>
+      `<li><span class="n">${esc((a.year ?? "").slice(2) || "—")}</span><button data-go="${esc(a.id)}">${esc(a.label)}</button><span class="c">${a.degree}</span></li>`).join("")}</ol></section>`; };
+  notes.innerHTML = `${list("Albums", false)}${list("EPs", true)}
     <section><h3 class="label">Most credited</h3><ol class="tracklist">${people.map((p) =>
       `<li><span class="n">·</span><button data-go="${esc(p.id)}">${esc(p.label)}</button><span class="c">${p.degree} songs</span></li>`).join("")}</ol></section>
     <section><p class="empty-note">Click any song to read its notes. Double-click to hear it.</p></section>`;
@@ -683,10 +713,13 @@ async function renderNotes(id) {
 function renderHub(n) {
   const rows = (S.adj.get(n.id) ?? []).map(({ other, link }) => ({ s: S.byId.get(other), link })).filter((r) => r.s.kind === "song");
   if (n.kind === "album") {
-    rows.sort((a, b) => (a.s.position ?? 99) - (b.s.position ?? 99));
-    out().innerHTML = `<section class="song-head" style="grid-template-columns:1fr"><div><p class="kicker">Album${n.year ? ` · ${esc(n.year)}` : ""}</p><h3>${esc(n.label)}</h3>
+    rows.sort((a, b) => (a.link.position ?? 99) - (b.link.position ?? 99));
+    const ties = (S.mapAdj.get(n.id) ?? []).filter(({ link }) => link.reasons).sort((a, b) => b.link.pull - a.link.pull).map(({ other, link }) => `
+      <div class="tie"><button data-go="${esc(other)}">${esc(S.byId.get(other).label)}</button>${link.reasons.slice(0, 2).map((r) => `<p>${esc(r)}</p>`).join("")}</div>`).join("");
+    out().innerHTML = `<section class="song-head" style="grid-template-columns:1fr"><div><p class="kicker">${n.ep ? "EP" : "Album"}${n.year ? ` · ${esc(n.year)}` : ""}</p><h3>${esc(n.label)}</h3>
       <div class="listen"><button class="round" data-listen="${esc(n.id)}" aria-label="Listen from track 1"></button>listen from track 1</div></div></section>
-      <section><ol class="tracklist">${rows.map(({ s }) => `<li><span class="n">${s.position ?? ""}</span><button data-go="${esc(s.id)}">${esc(s.label)}</button><span class="c">${s.preview ? "♪" : ""}</span></li>`).join("")}</ol></section>`;
+      ${ties ? `<section><h3 class="label">Tied to</h3>${ties}</section>` : ""}
+      <section><h3 class="label">Songs</h3><ol class="tracklist">${rows.map(({ s, link }) => `<li><span class="n">${link.position ?? ""}</span><button data-go="${esc(s.id)}">${esc(s.label)}</button><span class="c">${s.preview ? "♪" : ""}</span></li>`).join("")}</ol></section>`;
     return;
   }
   const by = {};
@@ -810,12 +843,13 @@ async function openArtist(id) {
     S.adj.get(e.source).push({ other: e.target, link: e });
     S.adj.get(e.target).push({ other: e.source, link: e });
   }
+  S.mapLinks = albumLinks();
   document.body.classList.add("showing");
   const img = $("#portrait");
   img.src = DATA.portrait(id); img.alt = `1-bit portrait of ${artist.name}`;
   $("#artist-name").textContent = artist.name;
   const count = (k) => graph.nodes.filter((n) => n.kind === k && !n.external).length;
-  $("#artist-meta").textContent = `${count("album")} albums · ${count("song")} songs · ${count("person")} collaborators`;
+  $("#artist-meta").textContent = `${releases()} · ${count("song")} songs · ${count("person")} collaborators`;
   document.title = `${artist.name} · Kaarvaan`;
   return true;
 }
@@ -830,7 +864,7 @@ async function route() {
   const n = S.byId.get(decodeURIComponent(nodeId || ""));
   // which view: an album opens itself, a song opens its album, a person stays where you are
   const [album, song] = !n ? [null, null] : n.kind === "album" ? [n.id, null]
-    : n.kind === "song" ? [n.album_id ?? S.album ?? null, n.id] : [S.album ?? null, S.song];
+    : n.kind === "song" ? [homeOf(n) ?? S.album ?? null, n.id] : [S.album ?? null, S.song];
   if (album !== S.album || song !== S.song) showView(album, song);
   if (n?.kind === "person") focus(n.id);
 }

@@ -76,3 +76,41 @@ def test_deterministic(conn):
     assert json.dumps(build_graph(conn, "person:K")) == first
     ids = [n["id"] for n in build_graph(conn, "person:K")["nodes"]]
     assert ids == sorted(ids)
+
+
+def test_album_links_go_from_samples_to_musicians_and_keep_eps_apart():
+    c = connect(":memory:")
+    src = upsert_source(c, "musicbrainz", "https://musicbrainz.org/recording/S1", "CC0")
+    for pid, name in {"K": "The Artist", "G": "Gail", "R": "Rick", "J": "James Brown"}.items():
+        upsert_entity(c, f"person:{pid}", "person", name)
+    for a in "ABCDE":
+        upsert_entity(c, f"album:{a}", "album", a, extra={"tracks": [f"song:{a}1"], "ep": a in "DE"})
+        upsert_entity(c, f"song:{a}1", "song", f"{a}-song")
+        add_fact(c, f"album:{a}", "by", "person:K", src)
+        add_fact(c, f"song:{a}1", "on_album", f"album:{a}", src)
+        add_fact(c, f"song:{a}1", "produced_by", "person:R", src)          # on everything, EPs too
+        add_fact(c, f"song:{a}1", "plays piano", "person:K", src)          # the artist ties nothing together
+    for x in ("X", "Y"):
+        upsert_entity(c, f"song:{x}", "song", f"{x}-break", is_external=True)
+        add_fact(c, f"song:{x}", "by", "person:J", src)
+    add_fact(c, "song:A1", "samples", "song:X", src)
+    add_fact(c, "song:B1", "samples", "song:Y", src)                       # another record, the same artist
+    add_fact(c, "song:C1", "samples", "song:A1", src)
+    for a in "BC":
+        add_fact(c, f"song:{a}1", "plays bass", "person:G", src)
+    links = {(e["source"][-1] + e["target"][-1]): e for e in build_graph(c, "person:K")["album_links"]}
+    assert set(links) == {"AB", "AC", "BC", "DE"}                          # nothing between an album and an EP
+    assert links["AC"]["kind"] == "sample" and links["AC"]["reasons"][0] == "“C-song” samples “A-song”"
+    assert links["AB"]["reasons"][0] == "both sample James Brown: “X-break” and “Y-break”"
+    assert links["BC"]["kind"] == "people" and links["BC"]["reasons"] == ["Gail plays bass only on these two", "Rick produces on both"]
+
+
+def test_a_song_on_two_releases_is_numbered_on_each(conn):
+    src = 1
+    upsert_entity(conn, "album:G", "album", "good kid, m.A.A.d city", extra={"tracks": ["song:S1", "song:S2", "song:S3"]})
+    upsert_entity(conn, "album:E", "album", "An EP", extra={"tracks": ["song:S3"], "ep": True})
+    add_fact(conn, "album:E", "by", "person:K", src)
+    add_fact(conn, "song:S3", "on_album", "album:E", src)
+    graph = build_graph(conn, "person:K")
+    assert {e["target"]: e["position"] for e in graph["edges"] if e["source"] == "song:S3" and e["type"] == "on_album"} == {"album:G": 3, "album:E": 1}
+    assert next(n for n in graph["nodes"] if n["id"] == "song:S3")["position"] == 3

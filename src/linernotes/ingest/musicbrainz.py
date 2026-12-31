@@ -102,6 +102,9 @@ class MusicBrainz:
     def album_groups(self, artist_mbid: str) -> list[dict]:
         return self._browse("release-group", "release-groups", artist=artist_mbid, type="album")
 
+    def ep_groups(self, artist_mbid: str) -> list[dict]:
+        return self._browse("release-group", "release-groups", artist=artist_mbid, type="ep")
+
     def releases_in_group(self, rg_mbid: str) -> list[dict]:
         return self._browse("release", "releases", **{"release-group": rg_mbid})
 
@@ -126,13 +129,16 @@ def is_studio_album(group: dict) -> bool:
     return group.get("primary-type") == "Album" and not group.get("secondary-types")
 
 
-def pick_release(releases: list[dict]) -> dict | None:
+def pick_release(releases: list[dict], *, by_hand: bool = False) -> dict | None:
     """One release per album (ADR 0008): the earliest official one, ties broken by MBID.
 
     Releases without a date sort last. An album with no Official release (bootleg-only
-    fan uploads) returns None and is skipped.
+    fan uploads) returns None and is skipped. One picked by hand may also be a promo, which is how free
+    mixtapes and EPs are filed; still never a bootleg.
     """
     official = [r for r in releases if r.get("status") == "Official"]
+    if by_hand and not official:
+        official = [r for r in releases if r.get("status") != "Bootleg"]
     return min(official, key=lambda r: (r.get("date") or "9999", r["id"]), default=None)
 
 
@@ -173,32 +179,36 @@ def pick_artist(results: list[dict], names: list[str]) -> dict | None:
 
 
 def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict,
-                  exclude: tuple[str, ...] = ()) -> dict:
+                  exclude: tuple[str, ...] = (), include: tuple[str, ...] = ()) -> dict:
     """Store one MusicBrainz artist ({"id", "name"}): studio albums, tracks, credits and samples.
 
     `exclude` = album (release-group) IDs to skip, for albums MusicBrainz credits wrongly.
+    `include` = ones to take whatever type they are filed under: a mixtape, or an EP. EPs only come in this way,
+    because most of what is filed as one is a bootleg or a slice of an album.
     """
     artist_id = _person(conn, artist)
 
-    groups = sorted((g for g in mb.album_groups(artist["id"]) if is_studio_album(g) and g["id"] not in exclude),
-                    key=lambda g: (g.get("first-release-date") or "9999", g["id"]))
+    everything = {g["id"]: g for g in [*mb.album_groups(artist["id"]), *(mb.ep_groups(artist["id"]) if include else [])]}
+    # EPs last: a song on both an EP and an album belongs to whichever is stored first
+    groups = sorted((g for g in everything.values() if (is_studio_album(g) or g["id"] in include) and g["id"] not in exclude),
+                    key=lambda g: (g.get("primary-type") == "EP", g.get("first-release-date") or "9999", g["id"]))
     unmapped: Counter[str] = Counter()
     seen: set[str] = set()
     albums: list[str] = []
     incomplete: list[str] = []
 
     for group in groups:
-        release = pick_release(mb.releases_in_group(group["id"]))
+        release = pick_release(mb.releases_in_group(group["id"]), by_hand=group["id"] in include)
         if release is None:
             continue
         year = (group.get("first-release-date") or "")[:4] or None
         album_id = upsert_entity(conn, f"album:{group['id']}", "album", group["title"], mbid=group["id"],
-                                 extra={"year": year, "release": release["id"]})
+                                 extra={"year": year, "release": release["id"], "ep": group.get("primary-type") == "EP"})
         source = upsert_source(conn, "musicbrainz", f"{WEB}/release/{release['id']}", LICENSE)
         add_fact(conn, album_id, "by", artist_id, source)
         albums.append(group["title"])
 
-        position = 0
+        position, tracks = 0, []
         for medium in mb.release(release["id"]).get("media", []):
             for track in medium.get("tracks", []):
                 rec = track["recording"]
@@ -207,6 +217,7 @@ def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict,
                 position += 1
                 song_id = upsert_entity(conn, f"song:{rec['id']}", "song", rec["title"], mbid=rec["id"],
                                         extra={"position": position, "length": rec.get("length")})
+                tracks.append(song_id)          # a song can be track 3 here and track 7 elsewhere
                 add_fact(conn, song_id, "on_album", album_id, source)
                 if rec["id"] not in seen:
                     seen.add(rec["id"])
@@ -216,6 +227,7 @@ def ingest_artist(mb: MusicBrainz, conn: sqlite3.Connection, artist: dict,
                         # one broken recording keeps its album link but no credits yet;
                         # it isn't cached, so the next run fetches it again
                         incomplete.append(rec["title"])
+        upsert_entity(conn, album_id, "album", group["title"], extra={"tracks": tracks})
 
     conn.commit()
     by_relation = dict(conn.execute("SELECT relation, COUNT(*) FROM facts GROUP BY relation ORDER BY relation"))
@@ -243,6 +255,9 @@ def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unma
         kind, target = rel["type"], rel["target-type"]
         if target == "artist" and kind == "producer":
             add_fact(conn, song_id, "produced_by", _person(conn, rel["artist"]), source)
+        elif target == "artist" and (parts := parts_played(kind, rel.get("attributes", []))):
+            for part in parts:
+                add_fact(conn, song_id, part, _person(conn, rel["artist"]), source)
         elif target == "recording" and kind == "samples material":
             other = rel["recording"]
             other_id = upsert_entity(conn, f"song:{other['id']}", "song", other["title"],
@@ -258,6 +273,22 @@ def _ingest_recording(mb: MusicBrainz, conn: sqlite3.Connection, mbid: str, unma
         else:
             # not used yet; reported in the summary so nothing disappears silently
             unmapped[f"{target}:{kind}"] += 1
+
+
+def parts_played(kind: str, attributes: list[str]) -> list[str]:
+    """What a credit says somebody did, as relations: ["plays guitar"], ["sings backing vocals"], ["arranges strings"].
+
+    Lead vocals are left out (that is the artist, or a feature), and so are engineers and mixers: they work on
+    whole albums at a time, so sharing one says little about the music.
+    """
+    names = [a for a in attributes if a not in {"additional", "guest", "solo", "co", "assistant", "minor", "executive"}]
+    if kind == "instrument":
+        return [f"plays {a}" for a in names]
+    if kind == "vocal":
+        return ["sings backing vocals"] if {"background vocals", "choir vocals"} & set(names) else []
+    if kind == "instrument arranger":
+        return [f"arranges {a}" for a in names]
+    return []
 
 
 DEEZER_TRACK = re.compile(r"deezer\.com/(?:[a-z]{2}/)?track/(\d+)")

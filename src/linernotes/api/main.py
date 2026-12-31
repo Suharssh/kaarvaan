@@ -172,6 +172,9 @@ def create_app(settings: Settings | None = None, http: httpx.Client | None = Non
                 album = albums.setdefault(oid, {"id": oid, "title": name, "year": json.loads(oextra or "{}").get("year"),
                                                 "sources": []})
                 album["sources"].append(sid)
+                tracks = json.loads(oextra or "{}").get("tracks", [])
+                if len(albums) == 1 and song_id in tracks:       # its number on the release it is shown with
+                    extra["position"] = tracks.index(song_id) + 1
                 continue
             key = "sampled_by" if relation == "samples" and subject != song_id else relation
             if key in credits:

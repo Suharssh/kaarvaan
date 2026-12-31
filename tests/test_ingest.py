@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from linernotes.ingest.musicbrainz import (MAX_TRIES, MusicBrainz, cache_key, ingest_artist, pick_artist, pick_release,
+from linernotes.ingest.musicbrainz import (MAX_TRIES, MusicBrainz, cache_key, ingest_artist, pick_artist, parts_played, pick_release,
                                          split_credits)
 from linernotes.store.db import connect
 
@@ -109,6 +109,9 @@ def test_pick_release_earliest_official_then_mbid():
     assert pick_release(releases)["id"] == "a"
     assert pick_release([{"id": "x", "status": "Bootleg"}]) is None   # bootleg-only album: skipped
     assert pick_release([]) is None
+    promo = [{"id": "p", "status": "Promotion"}, {"id": "b", "status": "Bootleg"}]
+    assert pick_release(promo) is None and pick_release(promo, by_hand=True)["id"] == "p"
+    assert pick_release(promo[1:], by_hand=True) is None
 
 
 @pytest.mark.parametrize(("credit", "main", "featured"), [
@@ -194,3 +197,19 @@ def test_excluded_album_is_skipped(tmp_path):
     summary = ingest_artist(FakeMB(tmp_path).client(tmp_path), conn, A("A1", "Kendrick Lamar"), exclude=("RG1",))
     assert summary["albums"] == [] and summary["songs"] == 0
     assert conn.execute("SELECT COUNT(*) FROM entities WHERE kind = 'album'").fetchone() == (0,)
+
+
+def test_included_album_is_taken_whatever_its_type(tmp_path):
+    fake = FakeMB(tmp_path)
+    groups = [{"id": "RG9", "title": "Loose Songs", "primary-type": "Album", "secondary-types": ["Compilation"]}]
+    fake.responses["/ws/2/release-group"] = {"release-group-count": 1, "release-groups": groups}
+    mb = fake.client(tmp_path)
+    assert ingest_artist(mb, connect(":memory:"), A("A1", "Kendrick Lamar"))["albums"] == []
+    assert ingest_artist(mb, connect(":memory:"), A("A1", "Kendrick Lamar"), include=("RG9",))["albums"] == ["Loose Songs"]
+
+
+def test_parts_played():
+    assert parts_played("instrument", ["additional", "bass guitar", "piano"]) == ["plays bass guitar", "plays piano"]
+    assert parts_played("vocal", ["background vocals", "additional"]) == ["sings backing vocals"]
+    assert parts_played("vocal", ["lead vocals"]) == [] and parts_played("mix", ["assistant"]) == []
+    assert parts_played("instrument arranger", ["strings"]) == ["arranges strings"]
